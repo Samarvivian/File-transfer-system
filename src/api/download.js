@@ -7,15 +7,21 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000
 
 /**
  * 获取文件列表
+ * @param {string} uploaderId - 用户ID（可选，传递时仅返回该用户的文件）
  * @returns {Promise<{success: boolean, message: string, data?: Array}>} 文件列表
  */
-export async function getFileList() {
+export async function getFileList(uploaderId = null) {
   try {
-    const response = await fetch(`${API_BASE_URL}/files`, {
-      method: 'GET',
+    const url = new URL(`${API_BASE_URL}/files`);
+    if (uploaderId) {
+      url.searchParams.append("uploaderId", uploaderId);
+    }
+
+    const response = await fetch(url.toString(), {
+      method: "GET",
       headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${localStorage.getItem('authToken') || ''}`,
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${localStorage.getItem("authToken") || ""}`,
       },
     });
 
@@ -26,14 +32,14 @@ export async function getFileList() {
     const data = await response.json();
     return {
       success: true,
-      message: '获取文件列表成功',
+      message: "获取文件列表成功",
       data: data.files || data,
     };
   } catch (error) {
-    console.error('获取文件列表失败:', error);
+    console.error("获取文件列表失败:", error);
     return {
       success: false,
-      message: error.message || '获取文件列表失败，请重试',
+      message: error.message || "获取文件列表失败，请重试",
       data: [],
     };
   }
@@ -381,6 +387,48 @@ export async function mockDownloadEncryptedFile(fileId, options = {}) {
   });
 }
 
+/**
+ * 删除文件
+ * @param {string} fileId - 文件ID
+ * @returns {Promise<{success: boolean, message: string}>} 删除结果
+ */
+export async function deleteFile(fileId) {
+  try {
+    const authToken = localStorage.getItem('authToken') || '';
+    
+    if (!authToken) {
+      return {
+        success: false,
+        message: '未找到认证令牌，请重新登录',
+      };
+    }
+
+    const response = await fetch(`${API_BASE_URL}/files/${fileId}`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${authToken}`,
+      },
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || `HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    return {
+      success: true,
+      message: data.message || '文件删除成功',
+    };
+  } catch (error) {
+    console.error('删除文件失败:', error);
+    return {
+      success: false,
+      message: error.message || '删除文件失败，请重试',
+    };
+  }
+}
 
 
 

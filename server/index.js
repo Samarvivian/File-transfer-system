@@ -286,6 +286,7 @@ app.post('/api/auth/register', (req, res) => {
  * 上传/更新用户公钥
  * POST /api/users/:userId/public-key
  * 请求体: { publicKey, algorithm }
+ * 支持双密钥系统：Dilithium-3 (签名) 和 Kyber-768 (密钥封装)
  */
 app.post('/api/users/:userId/public-key', (req, res) => {
   try {
@@ -303,9 +304,23 @@ app.post('/api/users/:userId/public-key', (req, res) => {
     }
 
     const now = new Date().toISOString();
-    users[userIndex].publicKey = publicKey;
-    users[userIndex].publicKeyId = generatePublicKeyId();
-    users[userIndex].algorithm = algorithm || users[userIndex].algorithm || 'Dilithium-3';
+    
+    // 根据算法类型存储到不同字段
+    if (algorithm === 'Kyber-768') {
+      users[userIndex].kemPublicKey = publicKey;
+      users[userIndex].kemPublicKeyId = generatePublicKeyId();
+      users[userIndex].kemAlgorithm = algorithm;
+    } else if (algorithm === 'Dilithium-3') {
+      users[userIndex].sigPublicKey = publicKey;
+      users[userIndex].sigPublicKeyId = generatePublicKeyId();
+      users[userIndex].sigAlgorithm = algorithm;
+    } else {
+      // 兼容旧的单一公钥格式
+      users[userIndex].publicKey = publicKey;
+      users[userIndex].publicKeyId = generatePublicKeyId();
+      users[userIndex].algorithm = algorithm;
+    }
+    
     users[userIndex].updatedAt = now;
 
     if (!saveUsers(users)) {
@@ -316,8 +331,10 @@ app.post('/api/users/:userId/public-key', (req, res) => {
       success: true,
       message: '公钥上传成功',
       data: {
-        publicKeyId: users[userIndex].publicKeyId,
-        algorithm: users[userIndex].algorithm,
+        publicKeyId: algorithm === 'Kyber-768' ? users[userIndex].kemPublicKeyId : 
+                     algorithm === 'Dilithium-3' ? users[userIndex].sigPublicKeyId :
+                     users[userIndex].publicKeyId,
+        algorithm: algorithm,
         updatedAt: users[userIndex].updatedAt,
       },
     });
@@ -444,6 +461,64 @@ app.get('/api/users/:userId/public-key', (req, res) => {
 });
 
 /**
+ * 搜索用户接口（支持用户名和邮箱模糊搜索）
+ * GET /api/users/search?q=关键词
+ * 注意：必须放在 /api/users/:userId 之前，否则 search 会被当作 userId
+ */
+app.get('/api/users/search', (req, res) => {
+  try {
+    const { q } = req.query;
+    console.log('搜索用户API被调用，搜索关键词:', q);
+
+    if (!q || q.trim().length === 0) {
+      console.log('搜索关键词为空');
+      return res.status(400).json({
+        success: false,
+        message: '搜索关键词不能为空',
+      });
+    }
+
+    const searchTerm = q.trim().toLowerCase();
+    const users = readUsers();
+    console.log('用户总数:', users.length);
+    console.log('所有用户邮箱:', users.map(u => u.email));
+
+    // 搜索匹配的用户（用户名或邮箱包含关键词，不区分大小写）
+    const matchedUsers = users.filter(user => {
+      const usernameMatch = user.username && user.username.toLowerCase().includes(searchTerm);
+      const emailMatch = user.email && user.email.toLowerCase().includes(searchTerm);
+      return usernameMatch || emailMatch;
+    });
+
+    console.log('匹配到的用户数:', matchedUsers.length);
+    console.log('匹配到的用户:', matchedUsers.map(u => ({ username: u.username, email: u.email })));
+
+    // 返回匹配的用户信息（不包含密码和公钥）
+    const results = matchedUsers.map(user => ({
+      userId: user.userId,
+      username: user.username,
+      email: user.email,
+      publicKeyId: user.publicKeyId,
+      algorithm: user.algorithm,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    }));
+
+    res.json({
+      success: true,
+      count: results.length,
+      results: results,
+    });
+  } catch (error) {
+    console.error('搜索用户失败:', error);
+    res.status(500).json({
+      success: false,
+      message: '服务器内部错误',
+    });
+  }
+});
+
+/**
  * 获取用户完整信息（包含头像）
  * GET /api/users/:userId
  */
@@ -511,16 +586,27 @@ function saveFriends(friends) {
 app.post('/api/friends/request', (req, res) => {
   try {
     const { fromUserId, toEmail } = req.body;
+    console.log('添加好友请求 - fromUserId:', fromUserId, 'toEmail:', toEmail);
+    
     if (!fromUserId || !toEmail) {
       return res.status(400).json({ success: false, message: '参数不足' });
     }
 
     const users = readUsers();
+    console.log('所有用户数量:', users.length);
+    console.log('所有用户邮箱:', users.map(u => u.email));
+    
     const fromUser = users.find(u => u.userId === fromUserId);
     const toUser = users.find(u => u.email && u.email.toLowerCase() === toEmail.toLowerCase());
 
+    console.log('查找发送者结果:', fromUser ? '找到' : '未找到');
+    console.log('查找目标用户结果:', toUser ? `找到 (${toUser.email})` : '未找到');
+    
     if (!fromUser) return res.status(404).json({ success: false, message: '发送者不存在' });
-    if (!toUser) return res.status(404).json({ success: false, message: '未找到目标用户' });
+    if (!toUser) {
+      console.log('目标用户未找到 - 输入邮箱:', toEmail);
+      return res.status(404).json({ success: false, message: '未找到目标用户，请确认邮箱是否正确' });
+    }
 
     const friends = readFriends();
     const existing = friends.find(r => ((r.fromUserId === fromUserId && r.toUserId === toUser.userId) || (r.fromUserId === toUser.userId && r.toUserId === fromUserId)));
@@ -625,6 +711,12 @@ app.get('/api/users/:userId/friends', (req, res) => {
         userId: other.userId || otherId,
         username: other.username || null,
         email: other.email || null,
+        // 双密钥系统
+        kemPublicKey: other.kemPublicKey || null,
+        kemPublicKeyId: other.kemPublicKeyId || null,
+        sigPublicKey: other.sigPublicKey || null,
+        sigPublicKeyId: other.sigPublicKeyId || null,
+        // 保留旧的单一公钥字段以兼容
         publicKeyId: other.publicKeyId || null,
         publicKey: other.publicKey || null,
         algorithm: other.algorithm || null,
@@ -667,56 +759,6 @@ app.get('/api/users/username/:username', (req, res) => {
     });
   } catch (error) {
     console.error('获取用户信息失败:', error);
-    res.status(500).json({
-      success: false,
-      message: '服务器内部错误',
-    });
-  }
-});
-
-/**
- * 搜索用户接口（支持用户名和邮箱模糊搜索）
- * GET /api/users/search?q=关键词
- */
-app.get('/api/users/search', (req, res) => {
-  try {
-    const { q } = req.query;
-
-    if (!q || q.trim().length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: '搜索关键词不能为空',
-      });
-    }
-
-    const searchTerm = q.trim().toLowerCase();
-    const users = readUsers();
-
-    // 搜索匹配的用户（用户名或邮箱包含关键词，不区分大小写）
-    const matchedUsers = users.filter(user => {
-      const usernameMatch = user.username && user.username.toLowerCase().includes(searchTerm);
-      const emailMatch = user.email && user.email.toLowerCase().includes(searchTerm);
-      return usernameMatch || emailMatch;
-    });
-
-    // 返回匹配的用户信息（不包含密码和公钥）
-    const results = matchedUsers.map(user => ({
-      userId: user.userId,
-      username: user.username,
-      email: user.email,
-      publicKeyId: user.publicKeyId,
-      algorithm: user.algorithm,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-    }));
-
-    res.json({
-      success: true,
-      count: results.length,
-      results: results,
-    });
-  } catch (error) {
-    console.error('搜索用户失败:', error);
     res.status(500).json({
       success: false,
       message: '服务器内部错误',
@@ -818,6 +860,103 @@ app.put('/api/users/:userId', (req, res) => {
 });
 
 /**
+ * 删除用户账户（注销）
+ * DELETE /api/users/:userId
+ * 删除用户数据、上传的文件、好友关系等所有关联数据
+ */
+app.delete('/api/users/:userId', (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { password } = req.body || {};
+
+    // 验证用户存在
+    const users = readUsers();
+    const userIndex = users.findIndex(u => u.userId === userId);
+    if (userIndex === -1) {
+      return res.status(404).json({ success: false, message: '用户不存在' });
+    }
+
+    const user = users[userIndex];
+
+    // 可选：验证密码（确保是用户自己在删除账户）
+    if (password && user.password && user.password !== password) {
+      return res.status(401).json({ success: false, message: '密码错误，请重新输入' });
+    }
+
+    // 1. 删除用户上传的所有文件
+    try {
+      const uploads = readUploads();
+      const userFiles = uploads.filter(f => f.uploaderId === userId);
+      
+      // 删除文件系统中的文件
+      userFiles.forEach(file => {
+        try {
+          const filePath = path.join(UPLOAD_DIR, file.storedName);
+          if (fs.existsSync(filePath)) {
+            fs.unlinkSync(filePath);
+            console.log(`已删除用户文件: ${filePath}`);
+          }
+        } catch (err) {
+          console.warn(`删除文件失败: ${file.storedName}`, err);
+        }
+      });
+
+      // 从 uploads.json 中删除该用户的文件记录
+      const remainingUploads = uploads.filter(f => f.uploaderId !== userId);
+      if (remainingUploads.length !== uploads.length) {
+        saveUploads(remainingUploads);
+        console.log(`已从 uploads.json 中删除用户文件: ${userFiles.length} 个`);
+      }
+    } catch (err) {
+      console.warn('删除用户文件时出错:', err);
+    }
+
+    // 2. 删除好友关系记录（所有涉及该用户的好友请求和好友关系）
+    try {
+      const friends = readFriends();
+      const beforeCount = friends.length;
+      
+      // 删除所有涉及该用户的好友记录（无论是发送者还是接收者）
+      const remainingFriends = friends.filter(
+        f => f.fromUserId !== userId && f.toUserId !== userId
+      );
+      
+      if (remainingFriends.length !== beforeCount) {
+        saveFriends(remainingFriends);
+        console.log(`已从 friends.json 中删除用户关系: ${beforeCount - remainingFriends.length} 条`);
+      }
+    } catch (err) {
+      console.warn('删除好友关系时出错:', err);
+    }
+
+    // 3. 删除用户账户
+    users.splice(userIndex, 1);
+    if (!saveUsers(users)) {
+      return res.status(500).json({ success: false, message: '删除用户失败' });
+    }
+
+    console.log(`用户账户已删除: ${userId} (${user.username})`);
+
+    res.json({
+      success: true,
+      message: '账户已删除，所有关联数据已清理',
+      data: {
+        userId: user.userId,
+        username: user.username,
+        deletedAt: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error('删除用户失败:', error);
+    res.status(500).json({
+      success: false,
+      message: '服务器内部错误',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined,
+    });
+  }
+});
+
+/**
  * 文件上传/下载简单实现（基于文件 + JSON 存储）
  * - POST /api/files/upload  接收 multipart/form-data, 字段: file, encryptedSessionKey, iv, uploaderId
  * - GET  /api/files           返回文件元数据列表
@@ -909,10 +1048,16 @@ app.post('/api/files/upload', upload.single('file'), (req, res) => {
 });
 
 // 返回文件列表（元数据）
+// 支持按 uploaderId 过滤（查询参数 ?uploaderId=xxx）
 app.get('/api/files', (req, res) => {
   try {
+    const { uploaderId } = req.query;
     const uploads = readUploads();
-    res.json({ success: true, count: uploads.length, files: uploads });
+    // 如果指定了 uploaderId，只返回该用户的文件；否则返回全部（向后兼容）
+    const filtered = uploaderId 
+      ? uploads.filter(u => u.uploaderId === uploaderId)
+      : uploads;
+    res.json({ success: true, count: filtered.length, files: filtered });
   } catch (err) {
     console.error('获取文件列表失败:', err);
     res.status(500).json({ success: false, message: '服务器内部错误' });

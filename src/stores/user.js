@@ -42,89 +42,70 @@ export const useUserStore = defineStore("user", {
 
   actions: {
     /**
-     * 注册新用户（同时生成 Kyber 和 Dilithium 密钥对，并分别上传公钥）
-     * @param {Object} userData - 用户数据 { email, password, username, generateKeyPair }
+     * 注册新用户（不生成密钥对，可在设置中稍后生成）
+     * @param {Object} userData - 用户数据 { email, password, username }
      * @param {Function} onProgress - 进度回调函数 (step: string, progress: number) => void
      */
     async register(userData, onProgress = null) {
       try {
-        const shouldGenerateKeyPair = userData.generateKeyPair === true;
-        let keyPair = null;
-        let kem = null;
-        let sig = null;
-        if (shouldGenerateKeyPair) {
-          if (onProgress) onProgress('生成 Kyber 密钥对...', 0);
-          kem = generatePQCKeyPair();
-          if (onProgress) onProgress('生成 Dilithium 密钥对...', 10);
-          sig = generateDilithiumKeyPair();
-          keyPair = { kem, sig };
-          if (onProgress) onProgress('密钥对生成完成', 30);
-        } else {
-          if (onProgress) onProgress('跳过密钥生成...', 10);
-        }
-        // 步骤2: 调用注册API（只带 Dilithium 公钥，兼容后端）
-        if (onProgress) onProgress('正在注册用户...', 40);
+        // 步骤1: 调用注册API（不带公钥）
+        if (onProgress) onProgress("正在注册用户...", 20);
         let registerResult;
         try {
           registerResult = await registerUser({
-            username: userData.username || userData.email.split('@')[0],
+            username: userData.username || userData.email.split("@")[0],
             email: userData.email,
             password: userData.password,
-            publicKey: sig ? sig.publicKey : undefined,
-            algorithm: 'Dilithium-3',
+            publicKey: undefined,
+            algorithm: "Dilithium-3",
           });
         } catch (apiError) {
-          if (onProgress) onProgress('注册失败', 40);
-          console.error('注册API调用异常:', apiError);
-          return { success: false, message: apiError.message || '注册失败，请重试。' };
+          if (onProgress) onProgress("注册失败", 20);
+          console.error("注册API调用异常:", apiError);
+          return {
+            success: false,
+            message: apiError.message || "注册失败，请重试。",
+          };
         }
         if (!registerResult || !registerResult.success) {
-          if (onProgress) onProgress('注册失败', 40);
-          return { success: false, message: registerResult?.message || '注册失败，请重试。' };
+          if (onProgress) onProgress("注册失败", 20);
+          return {
+            success: false,
+            message: registerResult?.message || "注册失败，请重试。",
+          };
         }
-        if (onProgress) onProgress('注册成功，上传公钥...', 60);
-        // 步骤3: 上传 Kyber 公钥（注册接口只存 Dilithium，需单独上传 Kyber）
-        if (shouldGenerateKeyPair && kem) {
-          try {
-            await uploadPublicKey(registerResult.data.userId, kem.publicKey, 'Kyber-768');
-          } catch (e) {
-            console.warn('上传 Kyber 公钥失败:', e);
-          }
-        }
-        if (onProgress) onProgress('公钥上传完成', 80);
-        // 步骤4: 保存用户信息和密钥对到本地
+        if (onProgress) onProgress("注册成功，保存用户信息...", 60);
+
+        // 步骤2: 保存用户信息到本地（不保存密钥对）
         this.currentUser = {
           userId: registerResult.data.userId,
           email: userData.email,
-          username: userData.username || userData.email.split('@')[0],
+          username: userData.username || userData.email.split("@")[0],
           publicKeyId: registerResult.data.publicKeyId,
           createdAt: registerResult.data.createdAt || new Date().toISOString(),
         };
-        this.keyPair = keyPair;
+        this.keyPair = null;
         this.isAuthenticated = true;
         try {
-          localStorage.setItem('user', JSON.stringify(this.currentUser));
-          if (keyPair) {
-            localStorage.setItem('keyPair', JSON.stringify(this.keyPair));
-          } else {
-            localStorage.removeItem('keyPair');
-          }
+          localStorage.setItem("user", JSON.stringify(this.currentUser));
+          localStorage.removeItem("keyPair");
           if (registerResult.data.token) {
-            localStorage.setItem('authToken', registerResult.data.token);
+            localStorage.setItem("authToken", registerResult.data.token);
           }
         } catch (storageError) {
-          console.warn('保存到本地存储失败:', storageError);
+          console.warn("保存到本地存储失败:", storageError);
         }
-        if (onProgress) onProgress('注册完成！', 100);
+        if (onProgress) onProgress("注册完成！", 100);
         return {
           success: true,
-          message: shouldGenerateKeyPair
-            ? '注册成功！已为您生成 Kyber 和 Dilithium 密钥对并上传公钥。'
-            : '注册成功！您可以稍后在设置中生成密钥对。'
+          message: "注册成功！您可以在设置中生成密钥对。",
         };
       } catch (error) {
-        console.error('注册失败:', error);
-        return { success: false, message: error.message || '注册失败，请重试。' };
+        console.error("注册失败:", error);
+        return {
+          success: false,
+          message: error.message || "注册失败，请重试。",
+        };
       }
     },
 
@@ -319,6 +300,58 @@ export const useUserStore = defineStore("user", {
       } catch (error) {
         console.error('更新用户信息失败:', error);
         return { success: false, message: error.message || '更新失败，请重试' };
+      }
+    },
+
+    /**
+     * 删除用户账户（注销）
+     * @param {string} password - 用户密码（确认）
+     */
+    async deleteAccount(password) {
+      try {
+        if (!this.currentUser || !this.currentUser.userId) {
+          return { success: false, message: "请先登录" };
+        }
+
+        // 调用后端删除 API
+        const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
+        const url = `${apiBaseUrl}/users/${this.currentUser.userId}`;
+        
+        console.log("删除账户 - 发送请求到:", url);
+        console.log("请求体:", { password });
+
+        const response = await fetch(url, {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${localStorage.getItem("authToken") || ""}`,
+          },
+          body: JSON.stringify({ password }),
+        });
+
+        const result = await response.json();
+        console.log("删除账户 - 响应:", result);
+
+        if (!response.ok || !result.success) {
+          return {
+            success: false,
+            message: result.message || "删除账户失败，请重试",
+          };
+        }
+
+        // 清除本地数据
+        this.logout();
+
+        return {
+          success: true,
+          message: "账户已成功删除，所有数据已清理",
+        };
+      } catch (error) {
+        console.error("删除账户失败:", error);
+        return {
+          success: false,
+          message: error.message || "删除账户失败，请检查网络连接",
+        };
       }
     },
 

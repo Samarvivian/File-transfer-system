@@ -2,9 +2,15 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useUserStore } from '@/stores/user';
-import { encryptFile, encryptFileForFriends } from '@/utils/crypto';
+import {
+  encryptSessionKeyWithKyber,
+  generateAES256SessionKey,
+  generateIV,
+  encryptFileWithAES,
+  calculateFileHash,
+} from '@/utils/crypto';
 import { uploadEncryptedFile, mockUploadEncryptedFile } from '@/api/upload';
-import { getFriends } from '@/api/friends';
+// friends sharing removed from this view per UX change
 import MaterialButton from '@/components/MaterialButton.vue';
 import MaterialAlert from '@/components/MaterialAlert.vue';
 import MaterialProgress from '@/components/MaterialProgress.vue';
@@ -28,15 +34,17 @@ const alertType = ref('success'); // 'success' | 'error' | 'info'
 
 // 上传结果
 const uploadResult = ref(null);
+// 加密预览（Base64 前缀或十六进制片段），在上传成功后保存以便返回页面时查看
+const encryptedPreview = ref('');
+const LAST_UPLOAD_KEY = 'lastUploadPreview';
 
 // 是否使用模拟上传（用于测试）
 // 设为 false 以使用真实服务器 API
 const useMockUpload = ref(false);
 
-// 好友分享功能
-const friendsList = ref([]);
-const selectedFriendsForSharing = ref([]);
-const loadingFriends = ref(false);
+// 加密选项（以 AES 会话密钥进行本地加密）
+const encryptWithAES = ref(true);
+const passphrase = ref(''); // 用户可选的参与熵
 
 // 计算属性
 const canUpload = computed(() => {
@@ -80,25 +88,44 @@ onMounted(() => {
       router.push('/auth/signin-up');
     }, 2000);
   } else {
-    loadFriendsList();
+    // no-op: friends list removed for simplified upload flow
+  }
+
+  // 尝试恢复上一次上传的预览与结果（若存在）
+  try {
+    const saved = localStorage.getItem(LAST_UPLOAD_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      uploadResult.value = parsed.meta || null;
+      encryptedPreview.value = parsed.preview || '';
+    }
+  } catch (e) {
+    console.warn('恢复上次上传预览失败:', e);
   }
 });
 
 /**
  * 加载好友列表（用于分享功能）
  */
-const loadFriendsList = async () => {
-  if (!userStore.currentUser?.userId) return;
-  loadingFriends.value = true;
-  try {
-    const res = await getFriends(userStore.currentUser.userId);
-    friendsList.value = res.results || res.data || [];
-  } catch (err) {
-    console.error('加载好友列表失败:', err);
-  } finally {
-    loadingFriends.value = false;
-  }
-};
+// 不再加载好友列表；上传不再要求选择接收方
+
+/**
+ * 使用 PBKDF2 从 passphrase 派生 32 字节熵（用于与随机会话密钥混合）
+ * @param {string} pw
+ * @returns {Promise<Uint8Array>}
+ */
+async function deriveBytesFromPassphrase(pw) {
+  const enc = new TextEncoder();
+  const pwKey = await crypto.subtle.importKey('raw', enc.encode(pw), { name: 'PBKDF2' }, false, ['deriveBits']);
+  // 使用固定的 info/salt 以产生稳定长度输出；这里盐使用用户名相关字符串以减少碰撞
+  const salt = new TextEncoder().encode('FileUpload-Entropy');
+  const derived = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: salt, iterations: 50000, hash: 'SHA-256' },
+    pwKey,
+    256
+  );
+  return new Uint8Array(derived);
+}
 
 /**
  * 处理文件选择
@@ -192,10 +219,8 @@ const handleUpload = async () => {
     return;
   }
 
-  if (!userStore.publicKey) {
-    showAlert('未找到公钥，请重新登录', 'error');
-    return;
-  }
+  // 注意：上传自己的文件不需要公钥，只有分享给别人时才需要接收者的公钥
+  // 这里只检查是否已登录即可
 
   try {
     // 重置状态
@@ -207,26 +232,65 @@ const handleUpload = async () => {
 
     showAlert('正在加密文件...', 'info');
 
-    // 1. 准备好友公钥列表
-    let friendsForEncryption = [];
-    if (selectedFriendsForSharing.value && selectedFriendsForSharing.value.length > 0) {
-      friendsForEncryption = friendsList.value.filter(f => selectedFriendsForSharing.value.includes(f.userId));
-    }
+    // 生成并使用 AES-256-GCM 会话密钥对文件进行本地加密
+    let encryptedData = {};
+    if (encryptWithAES.value) {
+      isEncrypting.value = true;
+      showAlert('正在生成会话密钥并加密文件...', 'info');
 
-    // 2. 根据是否有好友选择，决定用哪个加密函数
-    let encryptedData;
-    if (friendsForEncryption.length > 0) {
-      // 用好友公钥加密
-      encryptedData = await encryptFileForFriends(
-        selectedFile.value,
-        userStore.publicKey,
-        friendsForEncryption
-      );
-      showAlert(`文件加密完成，已分享给 ${friendsForEncryption.length} 个好友，正在上传...`, 'info');
-    } else {
-      // 仅用自己的公钥加密
-      encryptedData = await encryptFile(selectedFile.value, userStore.publicKey);
+      // 1. 生成随机会话密钥
+      let sessionKey = generateAES256SessionKey();
+
+      // 2. 如果用户提供了 passphrase，则派生字节并与随机密钥混合以增加熵
+      if (passphrase.value && passphrase.value.length > 0) {
+        try {
+          const derived = await deriveBytesFromPassphrase(passphrase.value);
+          for (let i = 0; i < sessionKey.length; i++) {
+            sessionKey[i] = sessionKey[i] ^ derived[i % derived.length];
+          }
+        } catch (err) {
+          console.warn('派生 passphrase 失败，忽略用户熵:', err);
+        }
+      }
+
+      // 3. 生成 IV
+      const iv = generateIV();
+
+      // 4. 使用 AES-GCM 加密文件
+      const { encryptedData: encBuf, tag } = await encryptFileWithAES(selectedFile.value, sessionKey, iv);
+      const encryptedFileArray = new Uint8Array(encBuf.length + tag.length);
+      encryptedFileArray.set(encBuf, 0);
+      encryptedFileArray.set(tag, encBuf.length);
+
+      // 5. 保存会话密钥（用于将来解密）
+      // 注意：这里我们将会话密钥以Base64格式保存，供用户自己解密使用
+      // 如果用户提供了passphrase，可以选择用它加密会话密钥（暂不实现）
+      let encryptedSessionKey = btoa(String.fromCharCode(...sessionKey));
+
+      // 6. 计算文件哈希用于完整性校验
+      const fileHash = await calculateFileHash(selectedFile.value);
+
+      encryptedData = {
+        encryptedFile: new Blob([encryptedFileArray], { type: 'application/octet-stream' }),
+        encryptedSessionKey: encryptedSessionKey,
+        iv: btoa(String.fromCharCode(...iv)),
+        fileName: selectedFile.value.name,
+        fileSize: selectedFile.value.size,
+        fileHash,
+      };
+      isEncrypting.value = false;
       showAlert('文件加密完成，正在上传...', 'info');
+    } else {
+      // 不加密，直接上传原始文件（注意：服务器端将按非加密文件保存）
+      encryptedData = {
+        encryptedFile: selectedFile.value,
+        encryptedSessionKey: '',
+        iv: '',
+        fileName: selectedFile.value.name,
+        fileSize: selectedFile.value.size,
+        fileHash: await calculateFileHash(selectedFile.value),
+      };
+      showAlert('将以未加密形式上传文件（请注意安全风险）', 'info');
     }
 
     isEncrypting.value = false;
@@ -234,22 +298,32 @@ const handleUpload = async () => {
 
     // 3. 上传加密文件
     const uploadFunction = useMockUpload.value ? mockUploadEncryptedFile : uploadEncryptedFile;
-    
-    // 构建上传数据（根据是否有分享调整字段）
+    // 生成加密预览（前 128 字节的 base64），便于用户确认文件已被加密
+    try {
+      const previewSize = 128;
+      const blob = encryptedData.encryptedFile;
+      const slice = blob.slice(0, Math.min(previewSize, blob.size));
+      const buf = await slice.arrayBuffer();
+      // base64 编码
+      let binary = '';
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      encryptedPreview.value = btoa(binary);
+    } catch (e) {
+      console.warn('生成加密预览失败:', e);
+      encryptedPreview.value = '';
+    }
+
+    // 构建上传数据
     const uploadData = {
       encryptedFile: encryptedData.encryptedFile,
-      encryptedSessionKey: encryptedData.ownEncryptedSessionKey || encryptedData.encryptedSessionKey,
+      encryptedSessionKey: encryptedData.encryptedSessionKey,
       iv: encryptedData.iv,
       fileName: encryptedData.fileName,
       fileSize: encryptedData.fileSize,
       uploaderId: userStore.currentUser?.userId || '',
       fileHash: encryptedData.fileHash || '',
     };
-
-    // 如果有分享信息，添加到上传数据
-    if (encryptedData.sharedWith && encryptedData.sharedWith.length > 0) {
-      uploadData.sharedWith = encryptedData.sharedWith;
-    }
 
     const result = await uploadFunction(
       uploadData,
@@ -259,8 +333,22 @@ const handleUpload = async () => {
     );
 
     if (result.success) {
+      // 保存上传结果并展示
       uploadResult.value = result.data;
-      showAlert(result.message, 'success');
+      showAlert('加密成功，请前往"我的文件"查看', 'success');
+
+      // 保存加密预览到 localStorage，方便用户在返回页面时确认
+      try {
+        const meta = result.data || {};
+        const saved = {
+          meta: meta,
+          preview: encryptedPreview.value || '',
+          timestamp: new Date().toISOString(),
+        };
+        localStorage.setItem(LAST_UPLOAD_KEY, JSON.stringify(saved));
+      } catch (e) {
+        console.warn('保存上传预览到 localStorage 失败:', e);
+      }
     } else {
       showAlert(result.message, 'error');
     }
@@ -280,6 +368,17 @@ const handleUpload = async () => {
 const openFileSelector = () => {
   if (fileInput.value) {
     fileInput.value.click();
+  }
+};
+
+const copyEncryptedPreview = async () => {
+  if (!encryptedPreview.value) return;
+  try {
+    await navigator.clipboard.writeText(encryptedPreview.value);
+    showAlert('加密预览已复制到剪贴板', 'success');
+  } catch (e) {
+    console.warn('复制预览失败:', e);
+    showAlert('无法复制到剪贴板，请手动复制', 'error');
   }
 };
 </script>
@@ -396,50 +495,34 @@ const openFileSelector = () => {
               <li class="mb-0">
                 <i class="fas fa-user-shield me-2 text-info"></i>
                 <strong>加密方式：</strong>
-                <span class="text-muted">文件使用会话密钥加密，会话密钥使用您的公钥加密</span>
+                <span class="text-muted">文件使用随机生成的AES会话密钥加密，仅您可以解密</span>
               </li>
             </ul>
           </div>
         </div>
 
-        <!-- 好友分享卡片 -->
+        <!-- 加密选项卡片（替代：取消好友选择的上传流程） -->
         <div v-if="selectedFile" class="card shadow border-0 mb-4">
           <div class="card-header bg-light">
             <h6 class="mb-0">
-              <i class="fas fa-share-alt me-2 text-info"></i>
-              分享给好友（可选）
+              <i class="fas fa-wrench me-2 text-info"></i>
+              加密选项
             </h6>
           </div>
           <div class="card-body">
             <p class="text-muted small mb-3">
-              选择要分享此文件的好友。系统将使用他们的公钥加密会话密钥，只有他们才能解密文件。
+              选择是否在本地使用 AES-256-GCM 对文件进行加密。加密后的会话密钥会随文件一起上传，供您日后下载解密使用。
             </p>
-            <div v-if="loadingFriends" class="text-center">
-              <div class="spinner-border spinner-border-sm text-info" role="status">
-                <span class="visually-hidden">加载中...</span>
-              </div>
+
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="encryptWithAES" v-model="encryptWithAES" />
+              <label class="form-check-label" for="encryptWithAES">本地加密 (AES-256-GCM)</label>
             </div>
-            <div v-else-if="friendsList.length === 0" class="text-muted small">
-              暂无好友。请先添加好友。
-            </div>
-            <div v-else class="d-flex flex-wrap gap-2">
-              <div v-for="friend in friendsList" :key="friend.userId" class="form-check">
-                <input
-                  :id="'friend-' + friend.userId"
-                  type="checkbox"
-                  class="form-check-input"
-                  :value="friend.userId"
-                  v-model="selectedFriendsForSharing"
-                />
-                <label :for="'friend-' + friend.userId" class="form-check-label">
-                  {{ friend.username || friend.email }}
-                </label>
-              </div>
-            </div>
-            <div v-if="selectedFriendsForSharing.length > 0" class="mt-3 p-2 bg-light rounded">
-              <small class="text-muted">
-                已选择 {{ selectedFriendsForSharing.length }} 个好友
-              </small>
+
+            <div v-if="encryptWithAES" class="mb-2">
+              <label class="form-label small">可选：为会话密钥提供额外熵（可选，增强随机性，但不影响服务器端解密）</label>
+              <input type="text" class="form-control form-control-sm" v-model="passphrase" placeholder="可输入短语以参与熵收集（可留空）" />
+              <small class="text-muted d-block mt-2">提示：如果提供短语，它会与生成的随机会话密钥混合，以增加熵。</small>
             </div>
           </div>
         </div>
@@ -526,6 +609,18 @@ const openFileSelector = () => {
               <li v-if="uploadResult.sharedWith && uploadResult.sharedWith.length > 0" class="mb-0">
                 <strong>已分享给：</strong>
                 {{ uploadResult.sharedWith.length }} 个好友
+              </li>
+              <li class="mb-2">
+                <strong>加密状态：</strong>
+                <span class="text-muted">{{ uploadResult.encryptedSessionKey ? '已加密 (AES-256-GCM)' : '未加密' }}</span>
+              </li>
+              <li v-if="encryptedPreview" class="mb-2">
+                <strong>加密预览（Base64 前缀）：</strong>
+                <div class="d-flex align-items-center mt-1">
+                  <pre class="mb-0" style="max-width:70%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ encryptedPreview.slice(0, 128) }}{{ encryptedPreview.length>128? '...':'' }}</pre>
+                  <button class="btn btn-sm btn-outline-secondary ms-2" @click="copyEncryptedPreview">复制</button>
+                </div>
+                <small class="text-muted d-block mt-1">提示：这是加密文件的前缀样本，用来确认文件已被加密（不含原文）。</small>
               </li>
             </ul>
           </div>

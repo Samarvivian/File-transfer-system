@@ -633,22 +633,6 @@ const saveProfile = async () => {
                 保存
               </button>
             </div>
-
-            <!-- 附加熵收集模态 -->
-            <div v-if="showEntropyModal" class="entropy-modal">
-              <div class="entropy-dialog" tabindex="0" @mousemove="onEntropyMouseMove" @keydown="onEntropyKey">
-                <h6>附加熵收集</h6>
-                <p class="small text-muted">请在下方区域移动鼠标或敲击任意键以增加熵（可选）。收集越多熵，密钥将混入更多用户输入的随机性。</p>
-                <div class="entropy-area border rounded p-3 mb-2" style="min-height:120px; background:#f8f9fa;">
-                  <p class="small text-muted">移动鼠标/按键以收集熵：已收集 {{ Math.round((entropyCount/ entropyTargetBytes) * 100) }}%</p>
-                </div>
-                <div class="d-flex justify-content-end gap-2">
-                  <button class="btn btn-sm btn-secondary" @click="(showEntropyModal=false, resetEntropy())">取消</button>
-                  <button class="btn btn-sm btn-outline-primary" @click="startGenerationWithEntropy(false)">直接生成（不使用附加熵）</button>
-                  <button class="btn btn-sm btn-primary" @click="startGenerationWithEntropy(true)" :disabled="entropyCount===0">生成（使用已收集熵）</button>
-                </div>
-              </div>
-            </div>
           </div>
           <div class="card-body p-4">
             <!-- 编辑模式 -->
@@ -999,6 +983,22 @@ const saveProfile = async () => {
             <i class="fas fa-arrow-left me-2"></i>
             返回
           </MaterialButton>
+        </div>
+      </div>
+    </div>
+
+    <!-- 附加熵收集模态 -->
+    <div v-if="showEntropyModal" class="entropy-modal">
+      <div class="entropy-dialog" tabindex="0" @mousemove="onEntropyMouseMove" @keydown="onEntropyKey">
+        <h6>附加熵收集</h6>
+        <p class="small text-muted">请在下方区域移动鼠标或敲击任意键以增加熵（可选）。收集越多熵，密钥将混入更多用户输入的随机性。</p>
+        <div class="entropy-area border rounded p-3 mb-2" style="min-height:120px; background:#f8f9fa;">
+          <p class="small text-muted">移动鼠标/按键以收集熵：已收集 {{ Math.round((entropyCount/ entropyTargetBytes) * 100) }}%</p>
+        </div>
+        <div class="d-flex justify-content-end gap-2">
+          <button class="btn btn-sm btn-secondary" @click="(showEntropyModal=false, resetEntropy())">取消</button>
+          <button class="btn btn-sm btn-outline-primary" @click="startGenerationWithEntropy(false)">直接生成（不使用附加熵）</button>
+          <button class="btn btn-sm btn-primary" @click="startGenerationWithEntropy(true)" :disabled="entropyCount===0">生成（使用已收集熵）</button>
         </div>
       </div>
     </div>

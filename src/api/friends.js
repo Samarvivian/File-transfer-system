@@ -62,15 +62,27 @@ export async function deleteFriend(userId, friendId) {
  */
 export async function validateUserEmail(email) {
   try {
-    const res = await fetch(`${API_BASE_URL}/users/search?q=${encodeURIComponent(email.trim())}`, {
+    console.log('validateUserEmail 被调用，邮箱:', email.trim());
+    console.log('API_BASE_URL:', API_BASE_URL);
+    const searchUrl = `${API_BASE_URL}/users/search?q=${encodeURIComponent(email.trim())}`;
+    console.log('完整请求URL:', searchUrl);
+    
+    const res = await fetch(searchUrl, {
       method: "GET",
       headers: { "Content-Type": "application/json" },
     });
+    
+    console.log('响应状态:', res.status, res.statusText);
     const data = await res.json();
+    console.log('搜索API响应:', data);
 
-    // 检查是否找到了该邮箱的用户
+    // 检查是否找到了该邮箱的用户（不区分大小写）
     if (data.results && data.results.length > 0) {
-      const foundUser = data.results.find((u) => u.email === email.trim());
+      console.log('找到的用户:', data.results);
+      const foundUser = data.results.find(
+        (u) => u.email && u.email.toLowerCase() === email.trim().toLowerCase()
+      );
+      console.log('精确匹配结果:', foundUser);
       if (foundUser) {
         return {
           success: true,
@@ -79,6 +91,7 @@ export async function validateUserEmail(email) {
       }
     }
 
+    console.log('未找到匹配的用户');
     return {
       success: false,
       message: "该邮箱未注册",

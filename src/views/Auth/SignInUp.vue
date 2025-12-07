@@ -18,6 +18,19 @@ const alertType = ref('success'); // 'success' | 'error'
 const registerProgress = ref(0); // 注册进度 0-100
 const registerStep = ref(''); // 当前步骤描述
 
+// 密码强度状态
+const passwordStrength = ref({
+  score: 0, // 0-4 的分数
+  message: '',
+  color: 'danger',
+  types: {
+    hasLower: false,
+    hasUpper: false,
+    hasNumber: false,
+    hasSpecial: false,
+  },
+});
+
 // 登录表单数据
 const signInForm = ref({
   email: '',
@@ -30,7 +43,6 @@ const signUpForm = ref({
   email: '',
   password: '',
   confirmPassword: '',
-  generateKeyPair: true, // 默认生成密钥对
 });
 
 onMounted(() => {
@@ -87,6 +99,69 @@ const showAlert = (message, type = 'success') => {
 };
 
 /**
+ * 检查密码强度
+ * 要求：至少包含大写、小写、特殊符号、数字中的三种
+ */
+const checkPasswordStrength = (password) => {
+  if (!password) {
+    passwordStrength.value = {
+      score: 0,
+      message: '',
+      color: 'danger',
+      types: {
+        hasLower: false,
+        hasUpper: false,
+        hasNumber: false,
+        hasSpecial: false,
+      },
+    };
+    return;
+  }
+
+  const hasLower = /[a-z]/.test(password);
+  const hasUpper = /[A-Z]/.test(password);
+  const hasNumber = /[0-9]/.test(password);
+  const hasSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
+
+  const typesCount = [hasLower, hasUpper, hasNumber, hasSpecial].filter(Boolean).length;
+
+  passwordStrength.value.types = {
+    hasLower,
+    hasUpper,
+    hasNumber,
+    hasSpecial,
+  };
+
+  // 计算分数和提示
+  if (password.length < 6) {
+    passwordStrength.value.score = 0;
+    passwordStrength.value.message = '密码长度至少6位';
+    passwordStrength.value.color = 'danger';
+  } else if (typesCount < 3) {
+    passwordStrength.value.score = 1;
+    passwordStrength.value.message = '密码强度：弱 - 至少需要包含大写、小写、数字、特殊符号中的三种';
+    passwordStrength.value.color = 'danger';
+  } else if (typesCount === 3 && password.length < 8) {
+    passwordStrength.value.score = 2;
+    passwordStrength.value.message = '密码强度：中等';
+    passwordStrength.value.color = 'warning';
+  } else if (typesCount === 3 && password.length >= 8) {
+    passwordStrength.value.score = 3;
+    passwordStrength.value.message = '密码强度：良好';
+    passwordStrength.value.color = 'info';
+  } else if (typesCount === 4 && password.length >= 8) {
+    passwordStrength.value.score = 4;
+    passwordStrength.value.message = '密码强度：强';
+    passwordStrength.value.color = 'success';
+  }
+};
+
+// 监听密码输入，实时更新强度
+watch(() => signUpForm.value.password, (newPassword) => {
+  checkPasswordStrength(newPassword);
+});
+
+/**
  * 处理登录
  */
 const handleSignIn = async () => {
@@ -139,6 +214,13 @@ const handleSignUp = async () => {
     return;
   }
 
+  // 验证密码强度
+  checkPasswordStrength(signUpForm.value.password);
+  if (passwordStrength.value.score < 2) {
+    showAlert('密码强度不足，请至少包含大写、小写、数字、特殊符号中的三种', 'error');
+    return;
+  }
+
   isLoading.value = true;
   registerProgress.value = 0;
   registerStep.value = '';
@@ -155,7 +237,6 @@ const handleSignUp = async () => {
       username: signUpForm.value.username,
       email: signUpForm.value.email,
       password: signUpForm.value.password,
-      generateKeyPair: signUpForm.value.generateKeyPair,
     }, onProgress);
 
     if (result.success) {
@@ -334,9 +415,7 @@ const handleSignUp = async () => {
               <h4 class="text-white font-weight-bolder text-center mt-2 mb-0">
                 注册
               </h4>
-              <p class="text-white text-center text-sm mt-2 mb-0">
-                可选择是否立即生成密钥对
-              </p>
+
             </div>
           </div>
           <div class="card-body p-4">
@@ -368,6 +447,55 @@ const handleSignUp = async () => {
                 type="password"
                 required
               />
+
+              <!-- 密码强度提示 -->
+              <div v-if="signUpForm.password" class="mb-3">
+                <div class="d-flex align-items-center mb-2">
+                  <small class="text-muted me-2">密码强度：</small>
+                  <div class="flex-grow-1">
+                    <div class="progress" style="height: 4px;">
+                      <div 
+                        class="progress-bar"
+                        :class="`bg-${passwordStrength.color}`"
+                        role="progressbar"
+                        :style="{ width: (passwordStrength.score * 25) + '%' }"
+                        :aria-valuenow="passwordStrength.score * 25"
+                        aria-valuemin="0"
+                        aria-valuemax="100"
+                      ></div>
+                    </div>
+                  </div>
+                </div>
+                <small :class="`text-${passwordStrength.color}`">
+                  {{ passwordStrength.message }}
+                </small>
+                <div class="mt-2">
+                  <small class="text-muted d-block">密码要求：</small>
+                  <div class="d-flex flex-wrap gap-2 mt-1">
+                    <small :class="passwordStrength.types.hasLower ? 'text-success' : 'text-muted'">
+                      <i :class="passwordStrength.types.hasLower ? 'fas fa-check-circle' : 'far fa-circle'"></i>
+                      小写字母
+                    </small>
+                    <small :class="passwordStrength.types.hasUpper ? 'text-success' : 'text-muted'">
+                      <i :class="passwordStrength.types.hasUpper ? 'fas fa-check-circle' : 'far fa-circle'"></i>
+                      大写字母
+                    </small>
+                    <small :class="passwordStrength.types.hasNumber ? 'text-success' : 'text-muted'">
+                      <i :class="passwordStrength.types.hasNumber ? 'fas fa-check-circle' : 'far fa-circle'"></i>
+                      数字
+                    </small>
+                    <small :class="passwordStrength.types.hasSpecial ? 'text-success' : 'text-muted'">
+                      <i :class="passwordStrength.types.hasSpecial ? 'fas fa-check-circle' : 'far fa-circle'"></i>
+                      特殊符号
+                    </small>
+                  </div>
+                  <small class="text-info d-block mt-1">
+                    <i class="fas fa-info-circle me-1"></i>
+                    至少需要包含以上四种中的三种，长度至少6位
+                  </small>
+                </div>
+              </div>
+
               <MaterialInput
                 id="signup-confirm-password"
                 :model-value="signUpForm.confirmPassword"
@@ -377,20 +505,6 @@ const handleSignUp = async () => {
                 type="password"
                 required
               />
-
-              <!-- 是否生成密钥对选项 -->
-              <div class="form-check mb-3">
-                <input
-                  class="form-check-input"
-                  type="checkbox"
-                  id="generateKeyPair"
-                  v-model="signUpForm.generateKeyPair"
-                />
-                <label class="form-check-label" for="generateKeyPair">
-                  <i class="fas fa-key me-2 text-info"></i>
-                  注册时生成 Dilithium 密钥对（可在设置中稍后生成）
-                </label>
-              </div>
 
               <!-- 注册进度条 -->
               <div v-if="isLoading && registerStep" class="mb-3">
@@ -441,13 +555,7 @@ const handleSignUp = async () => {
           </div>
         </div>
 
-        <!-- 底部说明 -->
-        <div class="mt-4 text-center">
-          <p class="text-sm text-muted mb-0">
-            <i class="fas fa-info-circle me-1"></i>
-            您的私钥将安全存储，仅用于本地文件加密/解密
-          </p>
-        </div>
+
       </div>
     </div>
   </div>

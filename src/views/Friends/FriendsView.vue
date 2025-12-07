@@ -211,6 +211,7 @@ onMounted(() => {
           <button type="button" class="btn-close btn-close-white" @click="closeFriendDetail"></button>
         </div>
         <div class="modal-body" v-if="selectedFriend">
+          <!-- 头像、用户名、邮箱 -->
           <div class="text-center mb-4 pb-4 border-bottom">
             <div class="avatar-large mb-3" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
               {{ selectedFriend.username.charAt(0).toUpperCase() }}
@@ -218,21 +219,29 @@ onMounted(() => {
             <h6 class="mb-1">{{ selectedFriend.username }}</h6>
             <p class="text-muted small">{{ selectedFriend.email }}</p>
           </div>
+
+          <!-- 添加好友时间 -->
           <div class="mb-3">
-            <label class="form-label"><i class="fas fa-key text-info me-2"></i><strong>公钥算法</strong></label>
-            <p class="form-control-plaintext badge bg-info">{{ selectedFriend.algorithm || "N/A" }}</p>
+            <label class="form-label"><i class="fas fa-calendar text-primary me-2"></i><strong>添加时间</strong></label>
+            <p class="form-control-plaintext">{{ selectedFriend.createdAt ? new Date(selectedFriend.createdAt).toLocaleString("zh-CN") : "未知" }}</p>
           </div>
+
+          <!-- Kyber KEM 公钥 -->
           <div class="mb-3">
-            <label class="form-label"><i class="fas fa-id-badge text-warning me-2"></i><strong>公钥ID</strong></label>
-            <p class="form-control-plaintext text-break" style="font-size: 0.85rem; word-break: break-all;">{{ selectedFriend.publicKeyId }}</p>
+            <label class="form-label"><i class="fas fa-key text-info me-2"></i><strong>Kyber 公钥（密钥封装）</strong></label>
+            <div v-if="selectedFriend.kemPublicKey" class="form-control-plaintext text-break bg-light p-2 rounded" style="word-break: break-all; font-size: 0.75rem; max-height: 100px; overflow-y: auto;">
+              {{ selectedFriend.kemPublicKey.substring(0, 200) }}...
+            </div>
+            <p v-else class="form-control-plaintext text-muted fst-italic">未生成或不可见</p>
           </div>
+
+          <!-- Dilithium 签名公钥 -->
           <div class="mb-3">
-            <label class="form-label"><i class="fas fa-certificate text-success me-2"></i><strong>公钥（预览）</strong></label>
-            <p class="form-control-plaintext text-break bg-light p-2 rounded" style="word-break: break-all; font-size: 0.75rem; max-height: 100px; overflow-y: auto;">{{ selectedFriend.publicKey ? selectedFriend.publicKey.substring(0, 150) + "..." : "N/A" }}</p>
-          </div>
-          <div class="mb-3">
-            <label class="form-label"><i class="fas fa-calendar text-secondary me-2"></i><strong>加入时间</strong></label>
-            <p class="form-control-plaintext">{{ selectedFriend.createdAt ? new Date(selectedFriend.createdAt).toLocaleString("zh-CN") : "N/A" }}</p>
+            <label class="form-label"><i class="fas fa-signature text-success me-2"></i><strong>Dilithium 公钥（数字签名）</strong></label>
+            <div v-if="selectedFriend.sigPublicKey" class="form-control-plaintext text-break bg-light p-2 rounded" style="word-break: break-all; font-size: 0.75rem; max-height: 100px; overflow-y: auto;">
+              {{ selectedFriend.sigPublicKey.substring(0, 200) }}...
+            </div>
+            <p v-else class="form-control-plaintext text-muted fst-italic">未生成或不可见</p>
           </div>
         </div>
         <div class="modal-footer bg-light">
