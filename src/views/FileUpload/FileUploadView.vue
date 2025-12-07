@@ -31,6 +31,7 @@ const isEncrypting = ref(false);
 // 消息提示
 const alertMessage = ref('');
 const alertType = ref('success'); // 'success' | 'error' | 'info'
+const showSuccessModal = ref(false); // 上传成功弹窗
 
 // 上传结果
 const uploadResult = ref(null);
@@ -45,6 +46,34 @@ const useMockUpload = ref(false);
 // 加密选项（以 AES 会话密钥进行本地加密）
 const encryptWithAES = ref(true);
 const passphrase = ref(''); // 用户可选的参与熵
+const entropyStrength = ref(0); // 熵值强度 (0-100)
+
+// 计算熵值强度
+const calculateEntropyStrength = (text) => {
+  if (!text) return 0;
+  
+  let strength = Math.min(text.length * 5, 30); // 长度得分，最多30分
+  
+  // 检查字符多样性
+  const hasLower = /[a-z]/.test(text);
+  const hasUpper = /[A-Z]/.test(text);
+  const hasNumber = /[0-9]/.test(text);
+  const hasSpecial = /[^a-zA-Z0-9]/.test(text);
+  const hasChinese = /[\u4e00-\u9fa5]/.test(text);
+  
+  if (hasLower) strength += 10;
+  if (hasUpper) strength += 10;
+  if (hasNumber) strength += 15;
+  if (hasSpecial) strength += 15;
+  if (hasChinese) strength += 20;
+  
+  return Math.min(strength, 100);
+};
+
+// 处理熵值输入
+const onEntropyInput = () => {
+  entropyStrength.value = calculateEntropyStrength(passphrase.value);
+};
 
 // 计算属性
 const canUpload = computed(() => {
@@ -335,7 +364,7 @@ const handleUpload = async () => {
     if (result.success) {
       // 保存上传结果并展示
       uploadResult.value = result.data;
-      showAlert('加密成功，请前往"我的文件"查看', 'success');
+      showSuccessModal.value = true; // 显示成功弹窗
 
       // 保存加密预览到 localStorage，方便用户在返回页面时确认
       try {
@@ -379,6 +408,28 @@ const copyEncryptedPreview = async () => {
   } catch (e) {
     console.warn('复制预览失败:', e);
     showAlert('无法复制到剪贴板，请手动复制', 'error');
+  }
+};
+
+/**
+ * 跳转到"我的文件"页面
+ */
+const goToMyFiles = () => {
+  showSuccessModal.value = false;
+  router.push('/my-files');
+};
+
+/**
+ * 关闭成功弹窗并继续上传
+ */
+const closeSuccessModal = () => {
+  showSuccessModal.value = false;
+  // 重置文件选择
+  selectedFile.value = null;
+  uploadResult.value = null;
+  encryptedPreview.value = '';
+  if (fileInput.value) {
+    fileInput.value.value = '';
   }
 };
 </script>
@@ -656,6 +707,46 @@ const copyEncryptedPreview = async () => {
       </div>
       </div>
     </div>
+
+    <!-- 上传成功弹窗 -->
+    <div v-if="showSuccessModal" class="success-modal-backdrop" @click="closeSuccessModal">
+      <div class="success-modal" @click.stop>
+        <div class="success-modal-header">
+          <div class="success-icon">
+            <i class="fas fa-check-circle"></i>
+          </div>
+          <h3 class="mb-0 mt-3">上传成功！</h3>
+        </div>
+        <div class="success-modal-body">
+          <p class="text-muted mb-4">
+            <i class="fas fa-shield-alt me-2 text-success"></i>
+            文件已成功加密并上传到服务器
+          </p>
+          <div class="d-grid gap-3">
+            <MaterialButton
+              color="info"
+              variant="gradient"
+              size="lg"
+              class="mb-0"
+              @click="goToMyFiles"
+            >
+              <i class="fas fa-folder-open me-2"></i>
+              前往"我的文件"查看
+            </MaterialButton>
+            <MaterialButton
+              color="secondary"
+              variant="outline"
+              size="lg"
+              class="mb-0"
+              @click="closeSuccessModal"
+            >
+              <i class="fas fa-upload me-2"></i>
+              继续上传文件
+            </MaterialButton>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -681,6 +772,77 @@ const copyEncryptedPreview = async () => {
 
 .bg-gradient-primary {
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+/* 成功弹窗样式 */
+.success-modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  animation: fadeIn 0.3s ease-in-out;
+}
+
+.success-modal {
+  background: white;
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  max-width: 480px;
+  width: 90%;
+  overflow: hidden;
+  animation: slideUp 0.3s ease-out;
+}
+
+.success-modal-header {
+  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+  color: white;
+  padding: 2rem;
+  text-align: center;
+}
+
+.success-icon {
+  font-size: 4rem;
+  animation: scaleIn 0.5s ease-out 0.2s both;
+}
+
+.success-modal-body {
+  padding: 2rem;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(30px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
 }
 </style>
 

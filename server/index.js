@@ -1344,7 +1344,187 @@ app.get('/api/files/:id/download', (req, res) => {
 });
 
 /**
- * 404 处理
+ * 创建文件分享
+ * POST /api/shares
+ */
+app.post('/api/shares', (req, res) => {
+  try {
+    console.log('📥 收到分享请求:', JSON.stringify(req.body, null, 2));
+    
+    const { fileId, recipientId, encryptedSessionKey, iv, signature, sharedAt } = req.body;
+    
+    console.log('🔍 参数检查:', {
+      fileId: fileId ? '✓' : '✗',
+      recipientId: recipientId ? '✓' : '✗',
+      encryptedSessionKey: encryptedSessionKey ? '✓' : '✗',
+      iv: iv ? '✓' : '✗',
+      signature: signature ? '✓' : '✗',
+    });
+    
+    if (!fileId || !recipientId || !encryptedSessionKey) {
+      console.error('❌ 缺少必要参数:', { fileId, recipientId, encryptedSessionKey: encryptedSessionKey ? '存在' : '不存在' });
+      return res.status(400).json({
+        success: false,
+        message: '缺少必要参数',
+      });
+    }
+
+    // 读取现有的分享记录
+    let shares = [];
+    try {
+      const sharesData = fs.readFileSync(path.join(__dirname, 'data', 'shares.json'), 'utf-8');
+      shares = JSON.parse(sharesData);
+    } catch (err) {
+      // 如果文件不存在，创建空数组
+      shares = [];
+    }
+
+    // 创建分享记录
+    const shareRecord = {
+      shareId: `share-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      fileId,
+      recipientId,
+      encryptedSessionKey,
+      iv: iv || null,
+      signature: signature || null,
+      sharedAt: sharedAt || new Date().toISOString(),
+      status: 'active',
+    };
+
+    shares.push(shareRecord);
+
+    // 保存到文件
+    fs.writeFileSync(
+      path.join(__dirname, 'data', 'shares.json'),
+      JSON.stringify(shares, null, 2),
+      'utf-8'
+    );
+
+    res.json({
+      success: true,
+      message: '文件分享成功',
+      data: shareRecord,
+    });
+  } catch (error) {
+    console.error('创建分享失败:', error);
+    res.status(500).json({
+      success: false,
+      message: '服务器内部错误',
+    });
+  }
+});
+
+/**
+ * 获取用户收到的分享文件
+ * GET /api/shares/received/:userId
+ */
+app.get('/api/shares/received/:userId', (req, res) => {
+  try {
+    const { userId } = req.params;
+    
+    // 读取分享记录
+    let shares = [];
+    try {
+      const sharesData = fs.readFileSync(path.join(__dirname, 'data', 'shares.json'), 'utf-8');
+      shares = JSON.parse(sharesData);
+    } catch (err) {
+      shares = [];
+    }
+
+    // 读取上传记录以获取文件信息
+    let uploads = [];
+    try {
+      const uploadsData = fs.readFileSync(path.join(__dirname, 'data', 'uploads.json'), 'utf-8');
+      uploads = JSON.parse(uploadsData);
+    } catch (err) {
+      uploads = [];
+    }
+
+    // 筛选发给当前用户的分享
+    const receivedShares = shares
+      .filter(share => share.recipientId === userId && share.status === 'active')
+      .map(share => {
+        const upload = uploads.find(u => u.fileId === share.fileId);
+        return {
+          shareId: share.shareId,
+          fileId: share.fileId,
+          fileName: upload ? upload.originalName || upload.fileName : '未知文件',
+          fileSize: upload ? upload.fileSize : 0,
+          encryptedSessionKey: share.encryptedSessionKey,
+          iv: share.iv,
+          signature: share.signature,
+          sharedAt: share.sharedAt,
+          storedName: upload ? upload.storedName : null,
+        };
+      });
+
+    res.json({
+      success: true,
+      count: receivedShares.length,
+      data: receivedShares,
+    });
+  } catch (error) {
+    console.error('获取分享文件失败:', error);
+    res.status(500).json({
+      success: false,
+      message: '服务器内部错误',
+    });
+  }
+});
+
+/**
+ * 删除分享记录
+ * DELETE /api/shares/:shareId
+ */
+app.delete('/api/shares/:shareId', (req, res) => {
+  try {
+    const { shareId } = req.params;
+
+    // 读取分享记录
+    let shares = [];
+    try {
+      const sharesData = fs.readFileSync(path.join(__dirname, 'data', 'shares.json'), 'utf-8');
+      shares = JSON.parse(sharesData);
+    } catch (err) {
+      return res.status(404).json({
+        success: false,
+        message: '分享记录不存在',
+      });
+    }
+
+    // 查找并删除指定的分享记录
+    const initialLength = shares.length;
+    shares = shares.filter(s => s.shareId !== shareId);
+
+    if (shares.length === initialLength) {
+      return res.status(404).json({
+        success: false,
+        message: '未找到该分享记录',
+      });
+    }
+
+    // 保存更新后的数据
+    fs.writeFileSync(
+      path.join(__dirname, 'data', 'shares.json'),
+      JSON.stringify(shares, null, 2),
+      'utf-8'
+    );
+
+    res.json({
+      success: true,
+      message: '分享记录已删除',
+    });
+  } catch (error) {
+    console.error('删除分享记录失败:', error);
+    res.status(500).json({
+      success: false,
+      message: '服务器内部错误',
+    });
+  }
+});
+
+/**
+ * 404 处理 - 必须放在所有路由之后
  */
 app.use((req, res) => {
   res.status(404).json({

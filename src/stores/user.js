@@ -19,6 +19,13 @@ export const useUserStore = defineStore("user", {
 
   getters: {
     /**
+     * 获取当前用户ID
+     */
+    userId: (state) => {
+      return state.currentUser?.userId || null;
+    },
+
+    /**
      * 获取用户的公钥
      */
     publicKey: (state) => {

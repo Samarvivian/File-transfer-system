@@ -10,6 +10,7 @@ import FileDownloadView from "@/views/FileDownload/FileDownloadView.vue";
 import SettingsView from "@/views/Settings/SettingsView.vue";
 import FriendsView from "@/views/Friends/FriendsView.vue";
 import MyFilesView from "@/views/MyFiles/MyFilesView.vue";
+import SharedFilesView from "@/views/SharedFiles/SharedFilesView.vue";
 import FAQView from "@/views/FAQ/FAQView.vue";
 import SecurityDirectoryView from "@/views/SecurityDirectory/SecurityDirectoryView.vue";
 import AppLayout from "@/layouts/AppLayout.vue";
@@ -101,6 +102,11 @@ const router = createRouter({
           path: "my-files",
           name: "my-files",
           component: MyFilesView,
+        },
+        {
+          path: "shared-files",
+          name: "shared-files",
+          component: SharedFilesView,
         },
         {
           path: "faq",

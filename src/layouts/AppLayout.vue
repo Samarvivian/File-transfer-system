@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useUserStore } from '@/stores/user';
+import { getSharedFiles } from '@/api/share';
 
 const route = useRoute();
 const router = useRouter();
@@ -10,6 +11,23 @@ const userStore = useUserStore();
 // 整个界面背景图片
 const backgroundImageInput = ref(null);
 const backgroundImageUrl = ref('');
+
+// 未读分享文件数量
+const unreadSharesCount = ref(0);
+
+// 加载未读分享数量
+const loadUnreadSharesCount = async () => {
+  if (!userStore.userId) return;
+  
+  try {
+    const result = await getSharedFiles(userStore.userId);
+    if (result.success) {
+      unreadSharesCount.value = result.data.filter(file => !file.isRead).length;
+    }
+  } catch (error) {
+    console.error('加载未读分享数量失败:', error);
+  }
+};
 
 // 菜单项
 const menuItems = [
@@ -30,6 +48,13 @@ const menuItems = [
     icon: 'fa-folder',
     path: '/app/my-files',
     routeName: 'my-files',
+  },
+  {
+    name: '好友分享',
+    icon: 'fa-share-alt',
+    path: '/app/shared-files',
+    routeName: 'shared-files',
+    badge: computed(() => unreadSharesCount.value),
   },
   {
     name: '设置',
@@ -99,6 +124,12 @@ onMounted(() => {
   if (!userStore.isAuthenticated) {
     router.push('/auth/signin-up');
   }
+  
+  // 加载未读分享数量
+  loadUnreadSharesCount();
+  
+  // 每30秒刷新一次未读数量
+  setInterval(loadUnreadSharesCount, 30000);
 });
 </script>
 
@@ -148,6 +179,12 @@ onMounted(() => {
           >
             <i class="fas" :class="item.icon"></i>
             <span>{{ item.name }}</span>
+            <span
+              v-if="item.badge && item.badge.value > 0"
+              class="menu-badge"
+            >
+              {{ item.badge.value }}
+            </span>
           </button>
         </nav>
 
@@ -339,6 +376,36 @@ onMounted(() => {
 
 .menu-item span {
   flex: 1;
+}
+
+.menu-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+  color: white;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 10px;
+  min-width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(245, 87, 108, 0.4);
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.9;
+  }
 }
 
 /* 背景设置 */

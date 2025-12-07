@@ -3,7 +3,8 @@ import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { useUserStore } from "@/stores/user";
 import { getFileList, mockGetFileList, downloadEncryptedFile, deleteFile } from "@/api/download";
-import { decryptFile } from "@/utils/crypto";
+import { decryptSessionKeyWithKyber, encryptSessionKeyWithKyber, signWithDilithium } from "@/utils/crypto";
+import { shareFile } from "@/api/share";
 import MaterialButton from "@/components/MaterialButton.vue";
 import MaterialAlert from "@/components/MaterialAlert.vue";
 import MaterialBadge from "@/components/MaterialBadge.vue";
@@ -23,6 +24,14 @@ const downloadingFileId = ref(null);
 const decryptingFileId = ref(null);
 // 删除状态
 const deletingFileId = ref(null);
+
+// 分享文件相关状态
+const showShareModal = ref(false);
+const currentShareFile = ref(null);
+const selectedFriendId = ref("");
+const friendsList = ref([]);
+const isLoadingFriends = ref(false);
+const isSharingFile = ref(false);
 
 // 计算属性
 const hasFiles = computed(() => fileList.value.length > 0);
@@ -213,12 +222,6 @@ const downloadAndDecrypt = async (file) => {
     return downloadEncrypted(file);
   }
 
-  // 检查私钥
-  if (!userStore.keyPair || !userStore.keyPair.kem || !userStore.keyPair.kem.privateKey) {
-    showAlert("未找到私钥，请先在设置中导入或生成密钥对", "error");
-    return;
-  }
-
   decryptingFileId.value = file.fileId;
   try {
     showAlert(`正在下载并解密文件: ${file.fileName}...`, "info");
@@ -231,35 +234,352 @@ const downloadAndDecrypt = async (file) => {
 
     showAlert("文件已下载，正在解密...", "info");
     const encryptedBlob = result.data.file;
+    const encryptedArrayBuffer = await encryptedBlob.arrayBuffer();
+    const encryptedData = new Uint8Array(encryptedArrayBuffer);
+
+    // 解码 IV
+    const iv = Uint8Array.from(atob(file.iv), c => c.charCodeAt(0));
+
+    // 解密会话密钥
+    // 注意：自己上传的文件,会话密钥只是Base64编码,不是Kyber加密
+    // 判断方法：如果 encryptedSessionKey 长度较短(32字节=43字符Base64),说明是直接编码的
+    let sessionKey;
+    const sessionKeyBytes = atob(file.encryptedSessionKey);
     
-    // 解密文件
-    const decrypted = await decryptFile(
-      encryptedBlob,
-      file.encryptedSessionKey,
-      file.iv,
-      userStore.keyPair.kem.privateKey,
-      file.fileName
+    if (sessionKeyBytes.length === 32) {
+      // 这是直接Base64编码的会话密钥(自己上传的文件)
+      console.log('📝 检测到直接编码的会话密钥,长度:', sessionKeyBytes.length);
+      sessionKey = Uint8Array.from(sessionKeyBytes, c => c.charCodeAt(0));
+    } else {
+      // 这是Kyber加密的会话密钥(好友分享的文件,或新版本加密的)
+      console.log('🔐 检测到Kyber加密的会话密钥,尝试解密...');
+      
+      // 检查私钥
+      if (!userStore.keyPair || !userStore.keyPair.kem || !userStore.keyPair.kem.privateKey) {
+        showAlert("未找到私钥，请先在设置中导入或生成密钥对", "error");
+        return;
+      }
+
+      // 使用Kyber私钥解密
+      const privateKeyBytes = Uint8Array.from(
+        atob(userStore.keyPair.kem.privateKey),
+        c => c.charCodeAt(0)
+      );
+      
+      sessionKey = await decryptSessionKeyWithKyber(
+        file.encryptedSessionKey,
+        privateKeyBytes
+      );
+
+      if (!sessionKey) {
+        showAlert("解密会话密钥失败，可能是密钥不匹配或数据已损坏", "error");
+        return;
+      }
+    }
+
+    // 使用 AES-GCM 解密文件
+    console.log('🔓 正在使用AES解密文件...');
+    const cryptoKey = await crypto.subtle.importKey(
+      "raw",
+      sessionKey,
+      { name: "AES-GCM" },
+      false,
+      ["decrypt"]
     );
 
-    if (decrypted && decrypted.decryptedFile) {
-      // 下载解密后的文件
-      const url = URL.createObjectURL(decrypted.decryptedFile);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = decrypted.fileName || file.fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      showAlert(`已下载解密文件: ${decrypted.fileName || file.fileName}`, "success");
-    } else {
-      showAlert("解密失败，请检查私钥是否正确", "error");
-    }
+    // 分离密文和认证标签
+    const ciphertext = encryptedData.slice(0, -16);
+    const tag = encryptedData.slice(-16);
+    
+    // 合并密文和标签用于解密
+    const dataToDecrypt = new Uint8Array(encryptedData.length);
+    dataToDecrypt.set(ciphertext, 0);
+    dataToDecrypt.set(tag, ciphertext.length);
+
+    const decryptedData = await crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: iv,
+      },
+      cryptoKey,
+      dataToDecrypt
+    );
+
+    // 下载解密后的文件
+    const decryptedBlob = new Blob([decryptedData], { type: "application/octet-stream" });
+    const url = URL.createObjectURL(decryptedBlob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.fileName || "decrypted_file";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    
+    showAlert(`已下载解密文件: ${file.fileName}`, "success");
   } catch (error) {
     console.error("下载或解密文件失败:", error);
     showAlert(`操作失败: ${error.message || "请稍后重试"}`, "error");
   } finally {
     decryptingFileId.value = null;
+  }
+};
+
+/**
+ * 打开分享文件弹窗
+ */
+const openShareModal = async (file) => {
+  if (!file.encryptedSessionKey) {
+    showAlert("此文件未加密，无法分享", "error");
+    return;
+  }
+
+  currentShareFile.value = file;
+  showShareModal.value = true;
+  
+  // 加载好友列表
+  await loadFriendsList();
+};
+
+/**
+ * 加载好友列表
+ */
+const loadFriendsList = async () => {
+  isLoadingFriends.value = true;
+  try {
+    console.log('🔍 开始加载好友列表...');
+    console.log('📋 当前用户ID:', userStore.userId);
+    console.log('🌐 请求URL:', `http://localhost:3000/api/users/${userStore.userId}/friends`);
+    
+    const response = await fetch(`http://localhost:3000/api/users/${userStore.userId}/friends`);
+    console.log('📡 响应状态:', response.status, response.statusText);
+    
+    const result = await response.json();
+    
+    console.log('\n=== 好友列表调试信息 ===');
+    console.log('1. API完整响应:', JSON.stringify(result, null, 2));
+    console.log('2. success字段:', result.success);
+    console.log('3. results字段:', result.results);
+    console.log('4. 好友总数:', result.results?.length || 0);
+    
+    if (result.success && result.results) {
+      // 显示每个好友的详细密钥状态
+      console.log('5. 好友详细信息:');
+      result.results.forEach((f, index) => {
+        console.log(`   [${index + 1}] ${f.username}:`, {
+          userId: f.userId,
+          email: f.email,
+          'Kyber密钥': f.kemPublicKey ? `✓ 已生成 (${f.kemPublicKey.substring(0, 20)}...)` : '✗ 未生成',
+          'Kyber密钥ID': f.kemPublicKeyId || '无',
+          'Dilithium密钥': f.sigPublicKey ? `✓ 已生成` : '✗ 未生成',
+          'Dilithium密钥ID': f.sigPublicKeyId || '无'
+        });
+      });
+      
+      // 只要有Kyber密钥即可（用于加密会话密钥）
+      friendsList.value = result.results.filter(friend => {
+        const hasKyber = Boolean(friend.kemPublicKey);
+        if (!hasKyber) {
+          console.log(`   ⚠️ 好友 ${friend.username} 被过滤:缺少Kyber密钥`);
+        }
+        return hasKyber;
+      });
+      
+      console.log('6. 筛选后可分享的好友数:', friendsList.value.length);
+      console.log('========================\n');
+      
+      if (friendsList.value.length === 0) {
+        // 更详细的错误提示
+        const friendsWithoutKyber = result.results.filter(f => !f.kemPublicKey);
+        if (friendsWithoutKyber.length > 0) {
+          const names = friendsWithoutKyber.map(f => f.username).join('、');
+          showAlert(`您的好友 ${names} 还未生成Kyber-768密钥对，请提醒TA在"设置"页面生成密钥后再分享文件`, "warning");
+        } else {
+          showAlert("您还没有添加好友", "info");
+        }
+      }
+    } else {
+      console.error('❌ API返回失败或无results字段');
+      showAlert("加载好友列表失败", "error");
+      friendsList.value = [];
+    }
+  } catch (error) {
+    console.error("❌ 加载好友列表异常:", error);
+    showAlert("加载好友列表失败", "error");
+    friendsList.value = [];
+  } finally {
+    isLoadingFriends.value = false;
+  }
+};
+
+/**
+ * 关闭分享弹窗
+ */
+const closeShareModal = () => {
+  showShareModal.value = false;
+  currentShareFile.value = null;
+  selectedFriendId.value = "";
+};
+
+/**
+ * 执行文件分享
+ */
+const executeShare = async () => {
+  if (!selectedFriendId.value) {
+    showAlert("请选择要分享的好友", "warning");
+    return;
+  }
+
+  if (!currentShareFile.value) {
+    showAlert("未选择文件", "error");
+    return;
+  }
+
+  if (!userStore.keyPair || !userStore.keyPair.sig || !userStore.keyPair.sig.privateKey) {
+    showAlert("未找到您的Dilithium-3私钥，请先生成密钥", "error");
+    return;
+  }
+
+  isSharingFile.value = true;
+  
+  try {
+    const file = currentShareFile.value;
+    const friend = friendsList.value.find(f => f.userId === selectedFriendId.value);
+    
+    if (!friend) {
+      showAlert("好友信息未找到", "error");
+      return;
+    }
+
+    // 1. 解密AES会话密钥（使用自己的私钥）
+    showAlert("正在准备分享...", "info");
+    
+    // 从encryptedSessionKey中提取Base64编码的会话密钥
+    let sessionKeyBytes;
+    try {
+      // 如果是Base64编码的
+      const base64SessionKey = file.encryptedSessionKey;
+      const binaryString = atob(base64SessionKey);
+      sessionKeyBytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        sessionKeyBytes[i] = binaryString.charCodeAt(i);
+      }
+    } catch (e) {
+      showAlert("AES密钥格式错误", "error");
+      isSharingFile.value = false;
+      return;
+    }
+
+    // 2. 使用好友的Kyber公钥加密会话密钥
+    showAlert("正在用好友的公钥加密密钥...", "info");
+    
+    console.log("📤 准备分享文件给好友:", friend.username);
+    console.log("🔑 好友的公钥(Base64前50字符):", friend.kemPublicKey.substring(0, 50));
+    
+    const kemPublicKeyBytes = new Uint8Array(
+      atob(friend.kemPublicKey).split("").map(c => c.charCodeAt(0))
+    );
+    
+    console.log("🔑 好友公钥字节长度:", kemPublicKeyBytes.length);
+    
+    const encryptedForFriend = await encryptSessionKeyWithKyber(
+      sessionKeyBytes,
+      kemPublicKeyBytes
+    );
+
+    if (!encryptedForFriend || !encryptedForFriend.ciphertext) {
+      showAlert("加密会话密钥失败", "error");
+      isSharingFile.value = false;
+      return;
+    }
+
+    // 3. 使用自己的Dilithium-3私钥签名
+    showAlert("正在使用您的私钥签名...", "info");
+    const messageToSign = new TextEncoder().encode(
+      `${file.fileId}:${friend.userId}:${Date.now()}`
+    );
+    
+    const signature = await signWithDilithium(
+      messageToSign,
+      userStore.keyPair.sig.privateKey
+    );
+
+    if (!signature) {
+      showAlert("签名失败", "error");
+      isSharingFile.value = false;
+      return;
+    }
+
+    // 4. 发送分享请求到服务器
+    showAlert("正在发送分享请求...", "info");
+    
+    console.log('📄 准备分享的文件对象:', file);
+    console.log('👤 选择的好友对象:', friend);
+    console.log('🔐 加密结果对象:', encryptedForFriend);
+    console.log('🔐 密文类型:', typeof encryptedForFriend.ciphertext, encryptedForFriend.ciphertext);
+    console.log('✍️ 签名类型:', typeof signature, signature);
+    
+    // 转换加密的会话密钥为 Base64
+    let encryptedSessionKeyBase64 = '';
+    try {
+      if (typeof encryptedForFriend.ciphertext === 'string') {
+        // 如果已经是字符串(Base64),直接使用
+        encryptedSessionKeyBase64 = encryptedForFriend.ciphertext;
+      } else if (encryptedForFriend.ciphertext instanceof Uint8Array) {
+        // 如果是 Uint8Array,转换为 Base64
+        encryptedSessionKeyBase64 = btoa(String.fromCharCode(...encryptedForFriend.ciphertext));
+      } else {
+        // 其他情况,尝试当作 ArrayBuffer
+        encryptedSessionKeyBase64 = btoa(String.fromCharCode(...new Uint8Array(encryptedForFriend.ciphertext)));
+      }
+      console.log('✅ 加密密钥转换成功,长度:', encryptedSessionKeyBase64.length);
+    } catch (error) {
+      console.error('❌ 加密密钥转换失败:', error);
+      showAlert("密钥编码失败", "error");
+      isSharingFile.value = false;
+      return;
+    }
+    
+    // 转换签名为 Base64
+    let signatureBase64 = '';
+    try {
+      if (signature instanceof Uint8Array) {
+        signatureBase64 = btoa(String.fromCharCode(...signature));
+      } else {
+        signatureBase64 = btoa(String.fromCharCode(...new Uint8Array(signature)));
+      }
+      console.log('✅ 签名转换成功,长度:', signatureBase64.length);
+    } catch (error) {
+      console.error('❌ 签名转换失败:', error);
+      showAlert("签名编码失败", "error");
+      isSharingFile.value = false;
+      return;
+    }
+    
+    const shareData = {
+      fileId: file.fileId || file.id,
+      recipientId: friend.userId,
+      encryptedSessionKey: encryptedSessionKeyBase64,
+      iv: file.iv,
+      signature: signatureBase64,
+      sharedAt: new Date().toISOString()
+    };
+    
+    console.log('📦 最终发送的分享数据:', shareData);
+
+    const result = await shareFile(shareData);
+
+    if (result.success) {
+      showAlert(`文件已成功分享给 ${friend.username}`, "success");
+      closeShareModal();
+    } else {
+      showAlert(`分享失败: ${result.message || "未知错误"}`, "error");
+    }
+  } catch (error) {
+    console.error("分享文件失败:", error);
+    showAlert(`分享失败: ${error.message || "网络错误"}`, "error");
+  } finally {
+    isSharingFile.value = false;
   }
 };
 
@@ -379,17 +699,6 @@ onMounted(() => {
                   <td>
                     <div class="d-flex gap-2">
                       <MaterialButton
-                        variant="outline"
-                        color="info"
-                        size="sm"
-                        :disabled="downloadingFileId === file.fileId"
-                        @click="downloadEncrypted(file)"
-                        title="下载原始加密文件"
-                      >
-                        <i class="fas fa-lock me-1"></i>
-                        {{ downloadingFileId === file.fileId ? "下载中..." : "下载密文" }}
-                      </MaterialButton>
-                      <MaterialButton
                         v-if="file.encryptedSessionKey"
                         variant="outline"
                         color="success"
@@ -400,6 +709,17 @@ onMounted(() => {
                       >
                         <i class="fas fa-unlock me-1"></i>
                         {{ decryptingFileId === file.fileId ? "解密中..." : "下载解密" }}
+                      </MaterialButton>
+                      <MaterialButton
+                        v-if="file.encryptedSessionKey"
+                        variant="outline"
+                        color="primary"
+                        size="sm"
+                        @click="openShareModal(file)"
+                        title="分享给好友"
+                      >
+                        <i class="fas fa-share-alt me-1"></i>
+                        分享
                       </MaterialButton>
                       <MaterialButton
                         variant="outline"
@@ -419,6 +739,129 @@ onMounted(() => {
             </table>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 分享文件弹窗 -->
+  <div v-if="showShareModal" class="share-modal-backdrop" @click="closeShareModal">
+    <div class="share-modal" @click.stop>
+      <div class="share-modal-header">
+        <h4 class="mb-0">
+          <i class="fas fa-share-alt me-2"></i>
+          分享文件
+        </h4>
+        <button class="btn-close" @click="closeShareModal"></button>
+      </div>
+      
+      <div class="share-modal-body">
+        <div v-if="currentShareFile" class="alert alert-info mb-3">
+          <div class="d-flex align-items-center">
+            <i class="fas fa-file me-2"></i>
+            <div>
+              <strong>{{ currentShareFile.fileName }}</strong>
+              <br>
+              <small class="text-muted">{{ formatFileSize(currentShareFile.fileSize) }}</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <h6 class="mb-3">
+            <i class="fas fa-shield-alt me-2 text-primary"></i>
+            加密流程说明
+          </h6>
+          <div class="encryption-steps">
+            <div class="step-item">
+              <div class="step-number">1</div>
+              <div class="step-content">
+                <strong>获取AES密钥</strong>
+                <small class="text-muted d-block">从您的加密文件中提取AES会话密钥</small>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-number">2</div>
+              <div class="step-content">
+                <strong>用好友公钥加密</strong>
+                <small class="text-muted d-block">使用好友的Kyber-768公钥加密AES密钥</small>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-number">3</div>
+              <div class="step-content">
+                <strong>用您的私钥签名</strong>
+                <small class="text-muted d-block">使用您的Dilithium-3私钥对分享信息签名</small>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-number">4</div>
+              <div class="step-content">
+                <strong>发送给好友</strong>
+                <small class="text-muted d-block">好友可用自己的私钥解密获得AES密钥</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">
+            <i class="fas fa-user-friends me-2"></i>
+            <strong>选择好友</strong>
+          </label>
+          
+          <div v-if="isLoadingFriends" class="text-center py-3">
+            <div class="spinner-border spinner-border-sm text-primary" role="status">
+              <span class="visually-hidden">加载中...</span>
+            </div>
+            <span class="ms-2 text-muted">加载好友列表...</span>
+          </div>
+
+          <select
+            v-else-if="friendsList.length > 0"
+            v-model="selectedFriendId"
+            class="form-select"
+          >
+            <option value="">请选择要分享的好友</option>
+            <option
+              v-for="friend in friendsList"
+              :key="friend.userId"
+              :value="friend.userId"
+            >
+              {{ friend.username }} ({{ friend.email }})
+            </option>
+          </select>
+
+          <div v-else class="alert alert-warning mb-0">
+            <i class="fas fa-exclamation-triangle me-2"></i>
+            您还没有添加好友，或好友未生成密钥对
+          </div>
+        </div>
+
+        <div v-if="selectedFriendId" class="alert alert-success">
+          <i class="fas fa-check-circle me-2"></i>
+          分享后，好友将能使用自己的私钥解密此文件
+        </div>
+      </div>
+
+      <div class="share-modal-footer">
+        <MaterialButton
+          variant="outline"
+          color="secondary"
+          @click="closeShareModal"
+          :disabled="isSharingFile"
+        >
+          取消
+        </MaterialButton>
+        <MaterialButton
+          variant="gradient"
+          color="primary"
+          @click="executeShare"
+          :disabled="!selectedFriendId || isSharingFile"
+        >
+          <i v-if="isSharingFile" class="fas fa-spinner fa-spin me-2"></i>
+          <i v-else class="fas fa-paper-plane me-2"></i>
+          {{ isSharingFile ? "分享中..." : "确认分享" }}
+        </MaterialButton>
       </div>
     </div>
   </div>
@@ -460,5 +903,128 @@ onMounted(() => {
 
 .bg-gradient-primary {
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+/* 分享弹窗样式 */
+.share-modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  animation: fadeIn 0.3s ease-in-out;
+}
+
+.share-modal {
+  background: white;
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  max-width: 600px;
+  width: 90%;
+  max-height: 85vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: slideUp 0.3s ease-out;
+}
+
+.share-modal-header {
+  padding: 1.5rem;
+  border-bottom: 1px solid #e9ecef;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+}
+
+.share-modal-header h4 {
+  color: white;
+  margin: 0;
+}
+
+.share-modal-header .btn-close {
+  filter: brightness(0) invert(1);
+}
+
+.share-modal-body {
+  padding: 1.5rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.share-modal-footer {
+  padding: 1rem 1.5rem;
+  border-top: 1px solid #e9ecef;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  background-color: #f8f9fa;
+}
+
+/* 加密步骤样式 */
+.encryption-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.step-item {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  padding: 0.75rem;
+  background: #f8f9fa;
+  border-radius: 8px;
+  border-left: 3px solid #667eea;
+}
+
+.step-number {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  flex-shrink: 0;
+}
+
+.step-content {
+  flex: 1;
+}
+
+.step-content strong {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: #495057;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(30px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 </style>

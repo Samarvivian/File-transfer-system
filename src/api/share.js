@@ -529,6 +529,92 @@ export async function mockDownloadSharedFile(shareId, password = null, options =
   });
 }
 
+/**
+ * 分享文件给好友
+ * @param {Object} shareData - 分享数据
+ * @param {string} shareData.fileId - 文件ID
+ * @param {string} shareData.recipientId - 接收者用户ID
+ * @param {string} shareData.encryptedSessionKey - 用接收者公钥加密的会话密钥
+ * @param {string} shareData.iv - 初始化向量
+ * @param {string} shareData.signature - 发送者的签名
+ * @param {string} shareData.sharedAt - 分享时间
+ * @returns {Promise<{success: boolean, message: string, data?: Object}>} 分享结果
+ */
+export async function shareFile(shareData) {
+  try {
+    const url = `${API_BASE_URL}/shares`;
+    console.log('🔗 分享请求URL:', url);
+    console.log('📦 分享数据:', shareData);
+    
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${localStorage.getItem('authToken') || ''}`,
+      },
+      body: JSON.stringify(shareData),
+    });
+
+    console.log('📡 响应状态:', response.status, response.statusText);
+    
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error('❌ 错误响应:', errorText);
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    return {
+      success: true,
+      message: '文件分享成功',
+      data: data,
+    };
+  } catch (error) {
+    console.error('分享文件失败:', error);
+    return {
+      success: false,
+      message: error.message || '分享文件失败',
+      data: null,
+    };
+  }
+}
+
+/**
+ * 获取用户收到的分享文件列表
+ * @param {string} userId - 用户ID
+ * @returns {Promise<{success: boolean, message: string, data: Array}>}
+ */
+export async function getSharedFiles(userId) {
+  try {
+    const response = await fetch(`${API_BASE_URL}/shares/received/${userId}`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${localStorage.getItem('authToken') || ''}`,
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    const result = await response.json();
+    return {
+      success: true,
+      message: '获取分享文件成功',
+      data: result.data || [],
+    };
+  } catch (error) {
+    console.error('获取分享文件失败:', error);
+    return {
+      success: false,
+      message: error.message || '获取分享文件失败',
+      data: [],
+    };
+  }
+}
+
+
 
 
 
