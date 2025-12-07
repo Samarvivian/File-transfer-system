@@ -139,9 +139,10 @@ export async function downloadEncryptedFile(fileId, options = {}) {
             } else {
               // 二进制响应，转换为 Blob
               const blob = new Blob([xhr.response], { type: 'application/octet-stream' });
+              const rawFileName = xhr.getResponseHeader('X-File-Name') || `file-${fileId}`;
               const metadata = {
                 fileId: fileId,
-                fileName: xhr.getResponseHeader('X-File-Name') || `file-${fileId}`,
+                fileName: decodeURIComponent(rawFileName),
                 fileSize: parseInt(xhr.getResponseHeader('Content-Length') || '0'),
                 encryptedSessionKey: xhr.getResponseHeader('X-Encrypted-Session-Key') || '',
                 iv: xhr.getResponseHeader('X-IV') || '',
@@ -167,9 +168,10 @@ export async function downloadEncryptedFile(fileId, options = {}) {
         } else if (xhr.status === 206) {
           // 部分内容（断点续传）
           const blob = new Blob([xhr.response], { type: 'application/octet-stream' });
+          const rawFileName = xhr.getResponseHeader('X-File-Name') || `file-${fileId}`;
           const metadata = {
             fileId: fileId,
-            fileName: xhr.getResponseHeader('X-File-Name') || `file-${fileId}`,
+            fileName: decodeURIComponent(rawFileName),
             fileSize: parseInt(xhr.getResponseHeader('Content-Range')?.split('/')[1] || '0'),
             encryptedSessionKey: xhr.getResponseHeader('X-Encrypted-Session-Key') || '',
             iv: xhr.getResponseHeader('X-IV') || '',

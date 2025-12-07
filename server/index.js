@@ -40,8 +40,9 @@ const storage = multer.diskStorage({
   },
   filename: function (req, file, cb) {
     const timestamp = Date.now();
-    // 保留原始文件名的扩展名，避免文件名冲突
-    const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+    // 使用 Buffer.from 支持中文文件名，移除路径分隔符等危险字符
+    const originalName = Buffer.from(file.originalname, 'latin1').toString('utf8');
+    const safeName = originalName.replace(/[\/\\:*?"<>|]/g, '_');
     cb(null, `${timestamp}_${safeName}`);
   }
 });
@@ -340,6 +341,67 @@ app.post('/api/users/:userId/public-key', (req, res) => {
     });
   } catch (error) {
     console.error('上传公钥失败:', error);
+    res.status(500).json({ success: false, message: '服务器内部错误' });
+  }
+});
+
+/**
+ * 删除用户公钥
+ * DELETE /api/users/:userId/public-key
+ * 请求体: { algorithm }
+ * 支持删除指定算法的公钥或全部公钥
+ */
+app.delete('/api/users/:userId/public-key', (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { algorithm } = req.body;
+
+    const users = readUsers();
+    const userIndex = users.findIndex(u => u.userId === userId);
+    if (userIndex === -1) {
+      return res.status(404).json({ success: false, message: '用户不存在' });
+    }
+
+    const now = new Date().toISOString();
+    
+    // 根据算法类型删除对应的公钥
+    if (algorithm === 'Kyber-768') {
+      users[userIndex].kemPublicKey = null;
+      users[userIndex].kemPublicKeyId = null;
+      users[userIndex].kemAlgorithm = null;
+    } else if (algorithm === 'Dilithium-3') {
+      users[userIndex].sigPublicKey = null;
+      users[userIndex].sigPublicKeyId = null;
+      users[userIndex].sigAlgorithm = null;
+    } else {
+      // 删除所有公钥
+      users[userIndex].publicKey = null;
+      users[userIndex].publicKeyId = null;
+      users[userIndex].algorithm = null;
+      users[userIndex].kemPublicKey = null;
+      users[userIndex].kemPublicKeyId = null;
+      users[userIndex].kemAlgorithm = null;
+      users[userIndex].sigPublicKey = null;
+      users[userIndex].sigPublicKeyId = null;
+      users[userIndex].sigAlgorithm = null;
+    }
+    
+    users[userIndex].updatedAt = now;
+
+    if (!saveUsers(users)) {
+      return res.status(500).json({ success: false, message: '删除公钥失败' });
+    }
+
+    return res.json({
+      success: true,
+      message: `${algorithm || '所有'}公钥已删除`,
+      data: {
+        userId: users[userIndex].userId,
+        deletedAt: now,
+      },
+    });
+  } catch (error) {
+    console.error('删除公钥失败:', error);
     res.status(500).json({ success: false, message: '服务器内部错误' });
   }
 });
@@ -1021,7 +1083,7 @@ app.post('/api/files/upload', upload.single('file'), (req, res) => {
 
     const meta = {
       id: fileId,
-      originalName: req.file.originalname,
+      originalName: Buffer.from(req.file.originalname, 'latin1').toString('utf8'),
       storedName: req.file.filename,
       storedPath: path.relative(__dirname, req.file.path),
       size: req.file.size,
@@ -1236,7 +1298,8 @@ app.get('/api/files/:id/download', (req, res) => {
     res.setHeader('Content-Type', item.mimeType || 'application/octet-stream');
     res.setHeader('X-Encrypted-Session-Key', item.encryptedSessionKey || '');
     res.setHeader('X-IV', item.iv || '');
-    res.setHeader('X-File-Name', item.originalName || item.storedName);
+    // 使用 encodeURIComponent 支持中文文件名
+    res.setHeader('X-File-Name', encodeURIComponent(item.originalName || item.storedName));
     res.setHeader('X-File-Id', item.id);
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

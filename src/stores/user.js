@@ -356,6 +356,66 @@ export const useUserStore = defineStore("user", {
     },
 
     /**
+     * 清除本地密钥对
+     */
+    clearKeyPair() {
+      this.keyPair = null;
+      try {
+        localStorage.removeItem('keyPair');
+      } catch (e) {
+        console.warn('清除本地密钥对失败:', e);
+      }
+    },
+
+    /**
+     * 从服务器删除公钥
+     */
+    async deletePublicKeysFromServer() {
+      if (!this.currentUser?.userId) {
+        throw new Error('用户未登录');
+      }
+
+      try {
+        // 删除 Kyber 公钥
+        const kemResponse = await fetch(
+          `http://localhost:3000/api/users/${this.currentUser.userId}/public-key`,
+          {
+            method: 'DELETE',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              algorithm: 'Kyber-768',
+            }),
+          }
+        );
+
+        // 删除 Dilithium 公钥
+        const sigResponse = await fetch(
+          `http://localhost:3000/api/users/${this.currentUser.userId}/public-key`,
+          {
+            method: 'DELETE',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              algorithm: 'Dilithium-3',
+            }),
+          }
+        );
+
+        if (!kemResponse.ok && !sigResponse.ok) {
+          throw new Error('删除公钥失败');
+        }
+
+        return { success: true, message: '公钥已从服务器删除' };
+      } catch (error) {
+        console.error('删除公钥失败:', error);
+        throw error;
+      }
+    },
+
+    /**
      * 初始化用户状态（从本地存储恢复）
      */
     init() {

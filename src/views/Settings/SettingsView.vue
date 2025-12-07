@@ -37,6 +37,9 @@ const cropImageEl = ref(null);
 let cropperInstance = null;
 // 导出/导入私钥相关
 const importInput = ref(null);
+// 销毁密钥确认对话框
+const showDestroyModal = ref(false);
+const isDestroyingKeys = ref(false);
 
 // 计算属性
 const hasSigKey = computed(() => {
@@ -573,6 +576,46 @@ const saveProfile = async () => {
     isUpdatingProfile.value = false;
   }
 };
+
+/**
+ * 确认销毁密钥
+ */
+const confirmDestroyKeys = () => {
+  showDestroyModal.value = true;
+};
+
+/**
+ * 销毁密钥
+ */
+const destroyKeys = async () => {
+  if (isDestroyingKeys.value) return;
+  
+  isDestroyingKeys.value = true;
+  clearAlert();
+  
+  try {
+    // 1. 清除本地存储的密钥
+    userStore.clearKeyPair();
+    
+    // 2. 通知服务器删除公钥
+    await userStore.deletePublicKeysFromServer();
+    
+    showAlert('密钥已销毁，公钥已从服务器删除', 'success');
+    showDestroyModal.value = false;
+  } catch (error) {
+    console.error('销毁密钥失败:', error);
+    showAlert('销毁密钥失败: ' + (error.message || '未知错误'), 'error');
+  } finally {
+    isDestroyingKeys.value = false;
+  }
+};
+
+/**
+ * 取消销毁密钥
+ */
+const cancelDestroyKeys = () => {
+  showDestroyModal.value = false;
+};
 </script>
 
 <template>
@@ -904,9 +947,13 @@ const saveProfile = async () => {
                 <i class="fas fa-file-export me-1"></i>
                 导出密钥（加密）
               </button>
-              <button class="btn btn-outline-secondary btn-sm" @click="triggerImportClick">
+              <button class="btn btn-outline-secondary btn-sm me-2" @click="triggerImportClick">
                 <i class="fas fa-file-import me-1"></i>
                 导入密钥
+              </button>
+              <button class="btn btn-outline-danger btn-sm" @click="confirmDestroyKeys" :disabled="!hasSigKey && !hasKemKey">
+                <i class="fas fa-trash-alt me-1"></i>
+                销毁密钥
               </button>
               <input ref="importInput" type="file" accept=".json,application/json" class="d-none" @change="handleImportFile" />
             </div>
@@ -999,6 +1046,59 @@ const saveProfile = async () => {
           <button class="btn btn-sm btn-secondary" @click="(showEntropyModal=false, resetEntropy())">取消</button>
           <button class="btn btn-sm btn-outline-primary" @click="startGenerationWithEntropy(false)">直接生成（不使用附加熵）</button>
           <button class="btn btn-sm btn-primary" @click="startGenerationWithEntropy(true)" :disabled="entropyCount===0">生成（使用已收集熵）</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 销毁密钥确认对话框 -->
+    <div v-if="showDestroyModal" class="modal-backdrop">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header bg-danger text-white">
+            <h5 class="modal-title">
+              <i class="fas fa-exclamation-triangle me-2"></i>
+              确认销毁密钥
+            </h5>
+          </div>
+          <div class="modal-body">
+            <p class="mb-3">
+              <strong>警告：</strong>此操作将永久销毁您的密钥对，包括：
+            </p>
+            <ul class="text-danger mb-3">
+              <li>本地存储的私钥（Kyber-768 + Dilithium-3）</li>
+              <li>服务器上的公钥</li>
+            </ul>
+            <p class="mb-3">
+              <strong>销毁后的影响：</strong>
+            </p>
+            <ul class="text-muted">
+              <li>您将无法解密之前上传的加密文件</li>
+              <li>其他用户将无法查看您的公钥</li>
+              <li>您需要重新生成密钥对才能使用加密功能</li>
+            </ul>
+            <p class="text-danger mb-0">
+              <i class="fas fa-info-circle me-1"></i>
+              建议在销毁前先导出密钥备份！
+            </p>
+          </div>
+          <div class="modal-footer">
+            <button 
+              class="btn btn-secondary" 
+              @click="cancelDestroyKeys"
+              :disabled="isDestroyingKeys"
+            >
+              取消
+            </button>
+            <button 
+              class="btn btn-danger" 
+              @click="destroyKeys"
+              :disabled="isDestroyingKeys"
+            >
+              <i v-if="isDestroyingKeys" class="fas fa-spinner fa-spin me-1"></i>
+              <i v-else class="fas fa-trash-alt me-1"></i>
+              {{ isDestroyingKeys ? '销毁中...' : '确认销毁' }}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1153,5 +1253,68 @@ const saveProfile = async () => {
 .doc-link:hover {
   transform: translateY(-1px);
   box-shadow: 0 6px 18px rgba(79,70,229,0.2);
+}
+
+/* 销毁密钥对话框样式 */
+.modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  backdrop-filter: blur(4px);
+}
+
+.modal-dialog {
+  width: 90%;
+  max-width: 500px;
+  animation: modalSlideIn 0.3s ease-out;
+}
+
+.modal-content {
+  background: white;
+  border-radius: 0.75rem;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+
+.modal-header {
+  padding: 1.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.modal-body {
+  padding: 1.5rem;
+}
+
+.modal-footer {
+  padding: 1rem 1.5rem;
+  background: #f8f9fa;
+  border-top: 1px solid #dee2e6;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+@keyframes modalSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 </style>
