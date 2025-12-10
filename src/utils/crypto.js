@@ -1,10 +1,14 @@
 /**
  * 后量子密码学密钥生成工具
- * 当前版本使用模拟算法，后续可接入真实的PQC算法（如Kyber、Dilithium）
+ * 使用真正的 Kyber-1024 后量子加密算法 (kyber-crystals库)
  */
 
+import { kyber } from 'kyber-crystals';
+
+// ==================== 工具函数 ====================
+
 /**
- * 生成随机字符串（模拟密钥生成）
+ * 生成随机字符串（用于密钥ID等）
  * @param {number} length 长度
  * @returns {string} 随机字符串
  */
@@ -21,23 +25,36 @@ function generateRandomString(length = 64) {
 }
 
 /**
- * 模拟生成后量子密钥对（Kyber-768风格）
- * @returns {Object} 密钥对 { publicKey, privateKey, algorithm }
+ * 生成真正的 Kyber-1024 密钥对
+ * @returns {Promise<Object>} 密钥对 { publicKey, privateKey, algorithm }
  */
-export function generatePQCKeyPair() {
-  // 模拟密钥生成过程（实际应使用liboqs或类似库）
-  // ⚠️ 简化的模拟实现:为了让我们的哈希加密方案工作,
-  // 我们让公钥和私钥使用相同的密钥材料
-  const keyMaterial = generateRandomString(2400); // 生成密钥材料
-  const keyMaterialBase64 = btoa(keyMaterial);
+export async function generatePQCKeyPair() {
+  console.log("🔐 开始生成真正的 Kyber-1024 密钥对...");
   
-  return {
-    publicKey: keyMaterialBase64.substring(0, 300), // 公钥使用相同材料
-    privateKey: keyMaterialBase64.substring(0, 300), // 私钥使用相同材料
-    algorithm: 'Kyber-768',
-    generatedAt: new Date().toISOString(),
-    keyId: generateRandomString(16) // 密钥ID
-  };
+  try {
+    // 使用 kyber-crystals 生成 Kyber-1024 密钥对
+    const { publicKey, privateKey } = await kyber.keyPair();
+    
+    // 转换为 Base64
+    const publicKeyBase64 = btoa(String.fromCharCode(...publicKey));
+    const privateKeyBase64 = btoa(String.fromCharCode(...privateKey));
+    
+    console.log("✅ Kyber-1024 密钥对生成成功!");
+    console.log("📊 公钥长度:", publicKey.length, "字节");
+    console.log("📊 私钥长度:", privateKey.length, "字节");
+    console.log("✅ 公钥和私钥完全独立!");
+    
+    return {
+      publicKey: publicKeyBase64,
+      privateKey: privateKeyBase64,
+      algorithm: "Kyber-1024",
+      generatedAt: new Date().toISOString(),
+      keyId: generateRandomString(16),
+    };
+  } catch (error) {
+    console.error("生成 Kyber-1024 密钥对失败:", error);
+    throw error;
+  }
 }
 
 /**
@@ -254,140 +271,103 @@ export async function encryptFileWithAES(file, sessionKey, iv) {
 }
 
 /**
- * 使用 Kyber 公钥加密会话密钥（模拟）
- * 实际应用应使用真实的 Kyber 算法
+ * 使用真正的 Kyber-1024 加密会话密钥
  * @param {Uint8Array} sessionKey - AES 会话密钥
- * @param {string} publicKey - Kyber 公钥（Base64 字符串）
+ * @param {string|Uint8Array} publicKey - Kyber公钥（Base64 字符串或 Uint8Array）
  * @returns {Promise<{encryptedKey: string, ciphertext: string}>} 加密后的会话密钥
  */
 export async function encryptSessionKeyWithKyber(sessionKey, publicKey) {
-  // 模拟 Kyber 密钥封装
-  // 实际应用中应使用真实的 Kyber KEM（密钥封装机制）
+  console.log("🔐 开始使用 Kyber-1024 加密会话密钥");
   
-  console.log("🔐 开始 Kyber 加密会话密钥");
-  console.log("📊 接收者公钥类型:", typeof publicKey);
-  console.log("📊 接收者公钥长度:", publicKey.length);
-  console.log("📊 会话密钥长度:", sessionKey.length);
-  
-  // 确保 publicKey 是 Uint8Array 格式
-  let publicKeyBytes;
-  if (typeof publicKey === 'string') {
-    // 如果是 Base64 字符串,转换为 Uint8Array
-    publicKeyBytes = Uint8Array.from(atob(publicKey), c => c.charCodeAt(0));
-    console.log("📝 公钥从 Base64 转换为 Uint8Array");
-  } else {
-    publicKeyBytes = publicKey;
+  try {
+    // 解析公钥
+    let publicKeyBytes;
+    if (typeof publicKey === "string") {
+      publicKeyBytes = Uint8Array.from(atob(publicKey), c => c.charCodeAt(0));
+      console.log("📝 接收到 Base64 公钥,前50字符:", publicKey.substring(0, 50));
+    } else {
+      publicKeyBytes = publicKey;
+      console.log("📝 接收到 Uint8Array 公钥");
+    }
+    
+    console.log("📊 接收者公钥长度:", publicKeyBytes.length, "字节");
+    console.log("📊 会话密钥长度:", sessionKey.length, "字节");
+    
+    // 🔑 使用 kyber-crystals 的 encrypt 方法生成密文和共享密钥
+    const { cyphertext, secret } = await kyber.encrypt(publicKeyBytes);
+    
+    console.log("✅ Kyber 封装成功!");
+    console.log("📊 Kyber 密文长度:", cyphertext.length, "字节");
+    console.log("📊 共享密钥长度:", secret.length, "字节");
+    console.log("🔑 Kyber共享密钥(前16字节):", btoa(String.fromCharCode(...secret.slice(0, 16))));
+    console.log("🔑 Kyber共享密钥(完整32字节):", btoa(String.fromCharCode(...secret)));
+    console.log("📦 Kyber密文(前32字节):", btoa(String.fromCharCode(...cyphertext.slice(0, 32))));
+    
+    // 使用共享密钥派生 AES 密钥
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw",
+      secret,
+      { name: "HKDF" },
+      false,
+      ["deriveBits"]
+    );
+    
+    const derivedKey = await crypto.subtle.deriveBits(
+      {
+        name: "HKDF",
+        salt: new TextEncoder().encode("Kyber1024-SessionKey"),
+        info: new TextEncoder().encode("AES-Encryption"),
+        hash: "SHA-256",
+      },
+      keyMaterial,
+      256
+    );
+    
+    const encryptionKey = await crypto.subtle.importKey(
+      "raw",
+      new Uint8Array(derivedKey),
+      { name: "AES-GCM" },
+      false,
+      ["encrypt"]
+    );
+    
+    // 使用派生密钥加密会话密钥
+    const iv = new Uint8Array(12);
+    crypto.getRandomValues(iv);
+    
+    const encrypted = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: iv, tagLength: 128 },
+      encryptionKey,
+      sessionKey
+    );
+    
+    const encryptedArray = new Uint8Array(encrypted);
+    // ✅ AES-GCM 的输出已经包含 tag,不需要手动分离
+    // 格式: 密文(32) + tag(16) = 48 字节
+    
+    // 组合: Kyber密文(1568) + IV(12) + AES-GCM输出(48) = 1628 字节
+    const fullCiphertext = new Uint8Array(
+      cyphertext.length + iv.length + encryptedArray.length
+    );
+    
+    let offset = 0;
+    fullCiphertext.set(cyphertext, offset);
+    offset += cyphertext.length;
+    fullCiphertext.set(iv, offset);
+    offset += iv.length;
+    fullCiphertext.set(encryptedArray, offset);
+    
+    console.log("✅ Kyber-1024 加密完成,总密文长度:", fullCiphertext.length, "字节");
+    console.log("📊 Kyber密文:", cyphertext.length, "字节");
+    
+    return {
+      encryptedKey: btoa(String.fromCharCode(...fullCiphertext)),
+      ciphertext: btoa(String.fromCharCode(...fullCiphertext)),
+    };
+  } catch (error) {
+    console.error("Kyber-1024 加密失败:", error);
+    throw error;
   }
-  
-  // 生成随机共享秘密（模拟 Kyber 的共享秘密）
-  const sharedSecret = new Uint8Array(32);
-  crypto.getRandomValues(sharedSecret);
-
-  // 🔑 关键: 使用接收者的公钥来"封装"共享秘密
-  // 这里我们使用公钥的哈希来派生一个密钥,用于加密 sharedSecret
-  // 这样只有对应的私钥才能解密
-  const publicKeyHash = await crypto.subtle.digest('SHA-256', publicKeyBytes);
-  
-  console.log("🔑 公钥哈希(前16字节):", Array.from(new Uint8Array(publicKeyHash).slice(0, 16)).map(b => b.toString(16).padStart(2, '0')).join(''));
-  
-  const publicKeyDerivedKey = await crypto.subtle.importKey(
-    'raw',
-    publicKeyHash,
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt']
-  );
-  
-  const sharedSecretIv = new Uint8Array(12);
-  crypto.getRandomValues(sharedSecretIv);
-  
-  // 用接收者公钥派生的密钥加密 sharedSecret
-  const encapsulatedSecret = await crypto.subtle.encrypt(
-    {
-      name: 'AES-GCM',
-      iv: sharedSecretIv,
-      tagLength: 128,
-    },
-    publicKeyDerivedKey,
-    sharedSecret
-  );
-  
-  const encapsulatedSecretArray = new Uint8Array(encapsulatedSecret);
-  console.log("✅ SharedSecret 已用接收者公钥封装,长度:", encapsulatedSecretArray.length);
-
-  // 使用 HKDF 从共享秘密派生加密密钥（模拟）
-  const keyMaterial = await crypto.subtle.importKey(
-    'raw',
-    sharedSecret,
-    { name: 'HKDF' },
-    false,
-    ['deriveBits']
-  );
-
-  const derivedKey = await crypto.subtle.deriveBits(
-    {
-      name: 'HKDF',
-      salt: new TextEncoder().encode('Kyber-Simulation'),
-      info: new TextEncoder().encode('SessionKey-Encryption'),
-      hash: 'SHA-256',
-    },
-    keyMaterial,
-    256 // 256 位
-  );
-
-  // 使用派生密钥加密会话密钥（模拟 Kyber 密文）
-  const encryptionKey = await crypto.subtle.importKey(
-    'raw',
-    new Uint8Array(derivedKey),
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt']
-  );
-
-  const iv = new Uint8Array(12);
-  crypto.getRandomValues(iv);
-
-  const encrypted = await crypto.subtle.encrypt(
-    {
-      name: 'AES-GCM',
-      iv: iv,
-      tagLength: 128,
-    },
-    encryptionKey,
-    sessionKey
-  );
-
-  const encryptedArray = new Uint8Array(encrypted);
-  const ciphertext = encryptedArray.slice(0, -16);
-  const tag = encryptedArray.slice(-16);
-
-  // 组合密文：IV(12) + ciphertext + tag(16) + sharedSecretIv(12) + encapsulatedSecret
-  // 接收者需要用私钥解密 encapsulatedSecret 来恢复 sharedSecret
-  const fullCiphertext = new Uint8Array(
-    iv.length + 
-    ciphertext.length + 
-    tag.length + 
-    sharedSecretIv.length + 
-    encapsulatedSecretArray.length
-  );
-  
-  let offset = 0;
-  fullCiphertext.set(iv, offset);
-  offset += iv.length;
-  fullCiphertext.set(ciphertext, offset);
-  offset += ciphertext.length;
-  fullCiphertext.set(tag, offset);
-  offset += tag.length;
-  fullCiphertext.set(sharedSecretIv, offset);
-  offset += sharedSecretIv.length;
-  fullCiphertext.set(encapsulatedSecretArray, offset);
-  
-  console.log("✅ Kyber 加密完成,总密文长度:", fullCiphertext.length);
-
-  return {
-    encryptedKey: btoa(String.fromCharCode(...fullCiphertext)),
-    ciphertext: btoa(String.fromCharCode(...fullCiphertext)),
-  };
 }
 
 /**
@@ -492,125 +472,110 @@ export async function encryptFileForFriends(file, ownPublicKey, friendsPublicKey
 }
 
 /**
- * 使用 Kyber 私钥解密会话密钥（模拟）
- * 实际应用应使用真实的 Kyber 算法
+ * 使用真正的 Kyber-1024 解密会话密钥
  * @param {string} encryptedSessionKey - 加密的会话密钥（Base64 字符串）
- * @param {string} privateKey - Kyber 私钥（Base64 字符串）
+ * @param {string} privateKey - Kyber私钥（Base64 字符串）
  * @returns {Promise<Uint8Array>} 解密后的会话密钥
  */
 export async function decryptSessionKeyWithKyber(encryptedSessionKey, privateKey) {
+  let fullCiphertext, privateKeyBytes, kyberCipherText, iv;
+  
   try {
-    console.log("🔓 开始 Kyber 解密会话密钥");
+    console.log("🔓 开始使用 Kyber-1024 解密会话密钥");
     
-    // 解码 Base64 密文和私钥
-    const fullCiphertext = Uint8Array.from(atob(encryptedSessionKey), c => c.charCodeAt(0));
-    const privateKeyBytes = Uint8Array.from(atob(privateKey), c => c.charCodeAt(0));
+    // 解码 Base64
+    fullCiphertext = Uint8Array.from(atob(encryptedSessionKey), (c) => c.charCodeAt(0));
+    privateKeyBytes = Uint8Array.from(atob(privateKey), (c) => c.charCodeAt(0));
     
-    console.log("📊 总密文长度:", fullCiphertext.length);
-    console.log("📊 私钥长度:", privateKeyBytes.length);
+    console.log("📊 总密文长度:", fullCiphertext.length, "字节");
+    console.log("📊 私钥长度:", privateKeyBytes.length, "字节");
+    console.log("📝 私钥(Base64前50字符):", privateKey.substring(0, 50));
     
-    // 提取各部分：IV(12) + ciphertext + tag(16) + sharedSecretIv(12) + encapsulatedSecret
-    const iv = fullCiphertext.slice(0, 12);
-    const encapsulatedSecretStart = fullCiphertext.length - 48; // 假设 encapsulatedSecret 是 32字节密文 + 16字节tag = 48
-    const sharedSecretIv = fullCiphertext.slice(encapsulatedSecretStart - 12, encapsulatedSecretStart);
-    const encapsulatedSecret = fullCiphertext.slice(encapsulatedSecretStart);
-    const tag = fullCiphertext.slice(encapsulatedSecretStart - 12 - 16, encapsulatedSecretStart - 12);
-    const ciphertext = fullCiphertext.slice(12, encapsulatedSecretStart - 12 - 16);
+    // 🔍 解析密文格式: Kyber密文(1568) + IV(12) + AES-GCM输出(48)
+    // 总长度 = 1568 + 12 + 48 = 1628 字节
+    // Kyber密文长度 = 总长度 - 12 - 48 = 总长度 - 60
+    const KYBER_CIPHERTEXT_LENGTH = fullCiphertext.length - 60;
+    
+    console.log("📊 推断的 Kyber 密文长度:", KYBER_CIPHERTEXT_LENGTH, "字节");
+    
+    // 提取各部分: Kyber密文 + IV(12) + AES-GCM输出(密文32+tag16=48)
+    kyberCipherText = fullCiphertext.slice(0, KYBER_CIPHERTEXT_LENGTH);
+    iv = fullCiphertext.slice(KYBER_CIPHERTEXT_LENGTH, KYBER_CIPHERTEXT_LENGTH + 12);
+    const aesGcmOutput = fullCiphertext.slice(KYBER_CIPHERTEXT_LENGTH + 12);
     
     console.log("📊 各部分长度:", {
+      kyberCipherText: kyberCipherText.length,
       iv: iv.length,
-      ciphertext: ciphertext.length,
-      tag: tag.length,
-      sharedSecretIv: sharedSecretIv.length,
-      encapsulatedSecret: encapsulatedSecret.length,
+      aesGcmOutput: aesGcmOutput.length,
     });
-
-    // 🔑 关键: 使用私钥来"解封装"共享秘密
-    // 使用私钥的哈希派生解密密钥
-    const privateKeyHash = await crypto.subtle.digest('SHA-256', privateKeyBytes);
     
-    console.log("🔑 私钥哈希(前16字节):", Array.from(new Uint8Array(privateKeyHash).slice(0, 16)).map(b => b.toString(16).padStart(2, '0')).join(''));
+    // 🔑 使用 kyber-crystals 的 decrypt 方法恢复共享密钥
+    console.log("🔑 使用 Kyber-1024 解密...");
+    console.log("📦 传入 Kyber 密文(前32字节):", btoa(String.fromCharCode(...kyberCipherText.slice(0, 32))));
+    const sharedSecret = await kyber.decrypt(kyberCipherText, privateKeyBytes);
     
-    const privateKeyDerivedKey = await crypto.subtle.importKey(
-      'raw',
-      privateKeyHash,
-      { name: 'AES-GCM' },
-      false,
-      ['decrypt']
-    );
+    console.log("✅ Kyber 解密成功,共享密钥长度:", sharedSecret.length, "字节");
+    console.log("🔑 恢复的Kyber共享密钥(前16字节):", btoa(String.fromCharCode(...sharedSecret.slice(0, 16))));
+    console.log("🔑 恢复的Kyber共享密钥(完整32字节):", btoa(String.fromCharCode(...sharedSecret)));
     
-    console.log("🔑 使用私钥解封装 SharedSecret...");
-    
-    // 用私钥派生的密钥解密 encapsulatedSecret 来恢复 sharedSecret
-    let sharedSecret;
-    try {
-      const decapsulatedSecret = await crypto.subtle.decrypt(
-        {
-          name: 'AES-GCM',
-          iv: sharedSecretIv,
-          tagLength: 128,
-        },
-        privateKeyDerivedKey,
-        encapsulatedSecret
-      );
-      sharedSecret = new Uint8Array(decapsulatedSecret);
-      console.log("✅ SharedSecret 解封装成功,长度:", sharedSecret.length);
-    } catch (decapError) {
-      console.error("❌ 解封装 SharedSecret 失败:", decapError);
-      throw new Error("私钥不匹配!无法解封装共享秘密。请确认您导入的是接收者的私钥。");
-    }
-
-    // 使用 HKDF 从共享秘密派生解密密钥（模拟）
+    // 使用共享密钥派生 AES 密钥 (与加密时相同)
     const keyMaterial = await crypto.subtle.importKey(
-      'raw',
+      "raw",
       sharedSecret,
-      { name: 'HKDF' },
+      { name: "HKDF" },
       false,
-      ['deriveBits']
+      ["deriveBits"]
     );
-
+    
     const derivedKey = await crypto.subtle.deriveBits(
       {
-        name: 'HKDF',
-        salt: new TextEncoder().encode('Kyber-Simulation'),
-        info: new TextEncoder().encode('SessionKey-Encryption'),
-        hash: 'SHA-256',
+        name: "HKDF",
+        salt: new TextEncoder().encode("Kyber1024-SessionKey"),
+        info: new TextEncoder().encode("AES-Encryption"),
+        hash: "SHA-256",
       },
       keyMaterial,
-      256 // 256 位
+      256
     );
-
-    // 使用派生密钥解密会话密钥
+    
     const decryptionKey = await crypto.subtle.importKey(
-      'raw',
+      "raw",
       new Uint8Array(derivedKey),
-      { name: 'AES-GCM' },
+      { name: "AES-GCM" },
       false,
-      ['decrypt']
+      ["decrypt"]
     );
-
-    // 组合密文：IV + ciphertext + tag
-    const encryptedData = new Uint8Array(iv.length + ciphertext.length + tag.length);
-    encryptedData.set(iv, 0);
-    encryptedData.set(ciphertext, iv.length);
-    encryptedData.set(tag, iv.length + ciphertext.length);
-
+    
+    // ✅ AES-GCM 输出已经包含 tag,直接使用
     console.log("🔓 解密会话密钥...");
+    console.log("📊 AES-GCM 输入长度:", aesGcmOutput.length, "字节 (应为 48 = 32密文 + 16tag)");
+    
     const decrypted = await crypto.subtle.decrypt(
       {
-        name: 'AES-GCM',
+        name: "AES-GCM",
         iv: iv,
         tagLength: 128,
       },
       decryptionKey,
-      encryptedData
+      aesGcmOutput
     );
-
-    console.log("✅ Kyber 解密成功,会话密钥长度:", decrypted.byteLength);
+    
+    console.log("✅ Kyber-1024 解密成功,会话密钥长度:", decrypted.byteLength, "字节");
+    console.log("🔓 恢复的AES会话密钥(前16字节):", btoa(String.fromCharCode(...new Uint8Array(decrypted).slice(0, 16))));
+    console.log("🔓 恢复的AES会话密钥(完整32字节):", btoa(String.fromCharCode(...new Uint8Array(decrypted))));
     return new Uint8Array(decrypted);
   } catch (error) {
-    console.error('解密会话密钥失败:', error);
-    throw new Error(error.message || '解密会话密钥失败，可能是密钥不匹配或数据已损坏');
+    console.error("🚨 Kyber-1024 解密失败:", error);
+    console.error("🔍 错误详情:", {
+      总密文长度: fullCiphertext?.length || 0,
+      私钥Base64长度: privateKey?.length || 0,
+      私钥字节长度: privateKeyBytes?.length || 0,
+      Kyber密文长度: kyberCipherText?.length || 0,
+      IV长度: iv?.length || 0,
+    });
+    throw new Error(
+      "Kyber-1024 解密失败，可能是密钥不匹配或数据已损坏: " + error.message
+    );
   }
 }
 

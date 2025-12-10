@@ -202,15 +202,71 @@ export const useUserStore = defineStore("user", {
     },
 
     /**
-     * 重新生成 Kyber 和 Dilithium 密钥对
+     * 重新生成 Kyber 和 Dilithium 密钥对并上传公钥到服务器
      */
-    regenerateKeyPair() {
-      const kem = generatePQCKeyPair();
-      const sig = generateDilithiumKeyPair();
-      const newKeyPair = { kem, sig };
-      this.keyPair = newKeyPair;
-      localStorage.setItem('keyPair', JSON.stringify(newKeyPair));
-      return { success: true, message: '已重新生成 Kyber 和 Dilithium 密钥对！' };
+    async regenerateKeyPair() {
+      try {
+        if (!this.currentUser || !this.currentUser.userId) {
+          return { success: false, message: "请先登录" };
+        }
+
+        console.log("🔄 开始重新生成密钥对...");
+        
+        // 1. 生成新的密钥对
+        const kem = await generatePQCKeyPair();
+        const sig = generateDilithiumKeyPair();
+        const newKeyPair = { kem, sig };
+        
+        console.log("✅ 新密钥对生成成功");
+        
+        // 2. 上传新的公钥到服务器
+        console.log("📤 正在上传新公钥到服务器...");
+        
+        const uploadSig = await uploadPublicKey(
+          this.currentUser.userId,
+          sig.publicKey,
+          'Dilithium-3'
+        );
+        
+        const uploadKem = await uploadPublicKey(
+          this.currentUser.userId,
+          kem.publicKey,
+          'Kyber-1024'  // 使用正确的算法名称
+        );
+        
+        if (!uploadSig.success || !uploadKem.success) {
+          console.error("❌ 上传公钥失败:", uploadSig.message, uploadKem.message);
+          return {
+            success: false,
+            message: '密钥生成成功，但上传公钥失败: ' + (uploadSig.message || uploadKem.message || '未知错误'),
+          };
+        }
+        
+        console.log("✅ 公钥上传成功");
+        
+        // 3. 保存到本地
+        this.keyPair = newKeyPair;
+        localStorage.setItem("keyPair", JSON.stringify(newKeyPair));
+        
+        // 4. 更新用户公钥ID
+        if (uploadSig.data && uploadSig.data.publicKeyId) {
+          this.currentUser.publicKeyId = uploadSig.data.publicKeyId;
+          localStorage.setItem('user', JSON.stringify(this.currentUser));
+        }
+        
+        console.log("✅ 密钥对重新生成完成，公钥已同步到服务器");
+        
+        return {
+          success: true,
+          message: "已重新生成密钥对并上传公钥，好友现在可以看到您的新公钥！",
+        };
+      } catch (error) {
+        console.error("❌ 重新生成密钥对失败:", error);
+        return {
+          success: false,
+          message: "重新生成密钥对失败: " + error.message,
+        };
+      }
     },
 
     /**
@@ -220,27 +276,27 @@ export const useUserStore = defineStore("user", {
     async generateKeyPair(onProgress = null, extraEntropy = null) {
       try {
         if (!this.currentUser || !this.currentUser.userId) {
-          return { success: false, message: '请先登录' };
+          return { success: false, message: "请先登录" };
         }
-        if (onProgress) onProgress('生成 Kyber 密钥对...', 0);
-        const kem = generatePQCKeyPair();
-        if (onProgress) onProgress('生成 Dilithium 密钥对...', 10);
+        if (onProgress) onProgress("生成 Kyber 密钥对...", 0);
+        const kem = await generatePQCKeyPair();
+        if (onProgress) onProgress("生成 Dilithium 密钥对...", 10);
         const sig = generateDilithiumKeyPair(extraEntropy);
         const keyPair = { kem, sig };
-        if (onProgress) onProgress('密钥对生成完成', 30);
+        if (onProgress) onProgress("密钥对生成完成", 30);
         // 步骤2: 上传公钥
-        if (onProgress) onProgress('正在上传公钥...', 40);
+        if (onProgress) onProgress("正在上传公钥...", 40);
         // 先上传 Dilithium
         const uploadSig = await uploadPublicKey(
           this.currentUser.userId,
           sig.publicKey,
-          'Dilithium-3'
+          "Dilithium-3"
         );
         // 再上传 Kyber
         const uploadKem = await uploadPublicKey(
           this.currentUser.userId,
           kem.publicKey,
-          'Kyber-768'
+          "Kyber-1024"  // 已更新为 Kyber-1024
         );
         if (!uploadSig.success || !uploadKem.success) {
           return {

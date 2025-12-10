@@ -3,7 +3,6 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useUserStore } from '@/stores/user';
 import {
-  encryptSessionKeyWithKyber,
   generateAES256SessionKey,
   generateIV,
   encryptFileWithAES,
@@ -291,10 +290,15 @@ const handleUpload = async () => {
       encryptedFileArray.set(encBuf, 0);
       encryptedFileArray.set(tag, encBuf.length);
 
-      // 5. 保存会话密钥（用于将来解密）
-      // 注意：这里我们将会话密钥以Base64格式保存，供用户自己解密使用
-      // 如果用户提供了passphrase，可以选择用它加密会话密钥（暂不实现）
-      let encryptedSessionKey = btoa(String.fromCharCode(...sessionKey));
+      // 5. 保存AES会话密钥
+      // ⚠️ 注意: 上传给自己的文件不需要Kyber加密!
+      // 只有分享给好友时才需要用好友的公钥加密会话密钥
+      let encryptedSessionKey;
+      
+      // 直接Base64编码保存(上传给自己时)
+      // 分享功能会在MyFilesView中使用好友的Kyber公钥重新加密
+      encryptedSessionKey = btoa(String.fromCharCode(...sessionKey));
+      console.log('� 会话密钥已编码(Base64),长度:', encryptedSessionKey.length);
 
       // 6. 计算文件哈希用于完整性校验
       const fileHash = await calculateFileHash(selectedFile.value);

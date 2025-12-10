@@ -40,6 +40,10 @@ const importInput = ref(null);
 // 销毁密钥确认对话框
 const showDestroyModal = ref(false);
 const isDestroyingKeys = ref(false);
+// 删除账户相关
+const showDeleteAccountModal = ref(false);
+const deleteAccountPassword = ref('');
+const isDeletingAccount = ref(false);
 
 // 计算属性
 const hasSigKey = computed(() => {
@@ -174,14 +178,22 @@ const startGenerationWithEntropy = async (useEntropy = true) => {
   generateStep.value = '';
   clearAlert();
 
+  console.log("🚀 开始生成密钥对流程...");
+  console.log("📊 当前用户:", userStore.currentUser);
+  console.log("📊 useEntropy:", useEntropy, "entropyCount:", entropyCount.value);
+
   try {
     const onProgress = (step, progress) => {
+      console.log(`📈 进度更新: ${step} - ${progress}%`);
       generateStep.value = step;
       generateProgress.value = progress;
     };
 
     const extra = useEntropy && entropyCount.value > 0 ? entropyBuffer.value.slice(0, entropyTargetBytes) : null;
+    
+    console.log("🔑 调用 userStore.generateKeyPair...");
     const result = await userStore.generateKeyPair(onProgress, extra);
+    console.log("✅ generateKeyPair 完成:", result);
 
     if (result.success) {
       showAlert(result.message, 'success');
@@ -189,13 +201,15 @@ const startGenerationWithEntropy = async (useEntropy = true) => {
       showAlert(result.message, 'error');
     }
   } catch (error) {
-    console.error('生成密钥对失败:', error);
-    showAlert('生成密钥对失败，请重试', 'error');
+    console.error('🚨 生成密钥对失败:', error);
+    console.error('🚨 错误堆栈:', error.stack);
+    showAlert('生成密钥对失败: ' + error.message, 'error');
   } finally {
     isGenerating.value = false;
     generateProgress.value = 0;
     generateStep.value = '';
     resetEntropy();
+    console.log("🏁 密钥生成流程结束");
   }
 };
 
@@ -354,8 +368,11 @@ const exportPrivateKeys = async () => {
     // 导出 Dilithium-3
     let sigOut = null;
     if (hasSigKey.value) {
-      const sigPlaintext = enc.encode(userStore.keyPair.sig.privateKey);
-      const sigCipherBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, aesKey, sigPlaintext);
+      // ✅ 正确方法: 私钥已经是Base64字符串,需要先解码为字节再加密
+      const sigPrivateKeyBytes = new Uint8Array(
+        atob(userStore.keyPair.sig.privateKey).split("").map(c => c.charCodeAt(0))
+      );
+      const sigCipherBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, aesKey, sigPrivateKeyBytes);
       sigOut = {
         version: 1,
         type: "signature",
@@ -372,8 +389,11 @@ const exportPrivateKeys = async () => {
     // 导出 Kyber
     let kemOut = null;
     if (hasKemKey.value) {
-      const kemPlaintext = enc.encode(userStore.keyPair.kem.privateKey);
-      const kemCipherBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, aesKey, kemPlaintext);
+      // ✅ 正确方法: 私钥已经是Base64字符串,需要先解码为字节再加密
+      const kemPrivateKeyBytes = new Uint8Array(
+        atob(userStore.keyPair.kem.privateKey).split("").map(c => c.charCodeAt(0))
+      );
+      const kemCipherBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, aesKey, kemPrivateKeyBytes);
       kemOut = {
         version: 1,
         type: "kem",
@@ -482,6 +502,21 @@ const handleImportFile = async (event) => {
       sig: sigKey,
       kem: kemKey,
     };
+    
+    // ✅ 同步到旧字段以保持兼容性
+    if (kemKey) {
+      userStore.privateKey = kemKey.privateKey;
+      userStore.kemPublicKey = kemKey.publicKey;
+      userStore.kemAlgorithm = kemKey.algorithm;
+      console.log('✅ Kyber密钥已同步到userStore');
+    }
+    if (sigKey) {
+      userStore.sigPrivateKey = sigKey.privateKey;
+      userStore.sigPublicKey = sigKey.publicKey;
+      userStore.sigAlgorithm = sigKey.algorithm;
+      console.log('✅ Dilithium密钥已同步到userStore');
+    }
+    
     try {
       localStorage.setItem("keyPair", JSON.stringify(userStore.keyPair));
     } catch (e) {
@@ -582,6 +617,73 @@ const saveProfile = async () => {
  */
 const confirmDestroyKeys = () => {
   showDestroyModal.value = true;
+};
+
+/**
+ * 登出账户
+ */
+const handleLogout = () => {
+  if (confirm('确定要登出吗？')) {
+    userStore.logout();
+    showAlert('已登出', 'success');
+    setTimeout(() => {
+      router.push('/auth/signin-up');
+    }, 1000);
+  }
+};
+
+/**
+ * 确认删除账户
+ */
+const confirmDeleteAccount = () => {
+  showDeleteAccountModal.value = true;
+  deleteAccountPassword.value = '';
+};
+
+/**
+ * 删除账户
+ */
+const handleDeleteAccount = async () => {
+  if (!deleteAccountPassword.value) {
+    showAlert('请输入密码以确认删除账户', 'error');
+    return;
+  }
+
+  if (!confirm('⚠️ 警告：删除账户后，您的所有数据将被永久删除且无法恢复！\n\n确定要继续吗？')) {
+    return;
+  }
+
+  isDeletingAccount.value = true;
+  clearAlert();
+
+  try {
+    const result = await userStore.deleteAccount(deleteAccountPassword.value);
+    
+    if (result.success) {
+      showAlert(result.message, 'success');
+      showDeleteAccountModal.value = false;
+      
+      // 延迟跳转到登录页
+      setTimeout(() => {
+        router.push('/auth/signin-up');
+      }, 2000);
+    } else {
+      showAlert(result.message, 'error');
+    }
+  } catch (error) {
+    console.error('删除账户失败:', error);
+    showAlert('删除账户失败: ' + error.message, 'error');
+  } finally {
+    isDeletingAccount.value = false;
+  }
+};
+
+/**
+ * 取消删除账户
+ */
+const cancelDeleteAccount = () => {
+  showDeleteAccountModal.value = false;
+  deleteAccountPassword.value = '';
 };
 
 /**
@@ -838,6 +940,26 @@ const cancelDestroyKeys = () => {
                   <code class="text-muted">{{ userStore.currentUser?.userId || '未设置' }}</code>
                 </li>
               </ul>
+
+              <!-- 账户操作按钮 -->
+              <div class="mt-4 pt-3 border-top">
+                <div class="d-flex gap-2 justify-content-end">
+                  <button 
+                    class="btn btn-outline-secondary btn-sm" 
+                    @click="handleLogout"
+                  >
+                    <i class="fas fa-sign-out-alt me-1"></i>
+                    登出
+                  </button>
+                  <button 
+                    class="btn btn-outline-danger btn-sm" 
+                    @click="confirmDeleteAccount"
+                  >
+                    <i class="fas fa-user-times me-1"></i>
+                    删除账户
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1051,6 +1173,7 @@ const cancelDestroyKeys = () => {
     </div>
 
     <!-- 销毁密钥确认对话框 -->
+    <!-- 销毁密钥确认模态 -->
     <div v-if="showDestroyModal" class="modal-backdrop">
       <div class="modal-dialog">
         <div class="modal-content">
@@ -1097,6 +1220,73 @@ const cancelDestroyKeys = () => {
               <i v-if="isDestroyingKeys" class="fas fa-spinner fa-spin me-1"></i>
               <i v-else class="fas fa-trash-alt me-1"></i>
               {{ isDestroyingKeys ? '销毁中...' : '确认销毁' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 删除账户确认模态 -->
+    <div v-if="showDeleteAccountModal" class="modal-backdrop">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header bg-danger text-white">
+            <h5 class="modal-title">
+              <i class="fas fa-exclamation-triangle me-2"></i>
+              确认删除账户
+            </h5>
+          </div>
+          <div class="modal-body">
+            <div class="alert alert-danger">
+              <i class="fas fa-skull-crossbones me-2"></i>
+              <strong>严重警告：</strong>删除账户后，所有数据将被永久删除且无法恢复！
+            </div>
+            
+            <p class="mb-3">
+              <strong>将被删除的数据包括：</strong>
+            </p>
+            <ul class="text-danger mb-3">
+              <li>您的账户信息（用户名、邮箱等）</li>
+              <li>您上传的所有文件</li>
+              <li>您的公钥和密钥对</li>
+              <li>所有分享记录和好友关系</li>
+            </ul>
+
+            <div class="mb-3">
+              <label for="deletePasswordInput" class="form-label">
+                <strong>请输入您的密码以确认删除：</strong>
+              </label>
+              <input 
+                id="deletePasswordInput"
+                type="password" 
+                class="form-control" 
+                v-model="deleteAccountPassword"
+                placeholder="输入密码"
+                :disabled="isDeletingAccount"
+              />
+            </div>
+
+            <p class="text-muted small mb-0">
+              <i class="fas fa-info-circle me-1"></i>
+              此操作不可撤销，请谨慎操作！
+            </p>
+          </div>
+          <div class="modal-footer">
+            <button 
+              class="btn btn-secondary" 
+              @click="cancelDeleteAccount"
+              :disabled="isDeletingAccount"
+            >
+              取消
+            </button>
+            <button 
+              class="btn btn-danger" 
+              @click="handleDeleteAccount"
+              :disabled="isDeletingAccount || !deleteAccountPassword"
+            >
+              <i v-if="isDeletingAccount" class="fas fa-spinner fa-spin me-1"></i>
+              <i v-else class="fas fa-user-times me-1"></i>
+              {{ isDeletingAccount ? '删除中...' : '确认删除账户' }}
             </button>
           </div>
         </div>

@@ -14,7 +14,21 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 // 中间件
-app.use(cors()); // 允许跨域请求
+// ✅ 配置CORS以暴露自定义响应头
+app.use(cors({
+  origin: true, // 允许所有来源
+  credentials: true, // 允许携带凭证
+  exposedHeaders: [
+    'X-File-Name',
+    'X-Encrypted-Session-Key',
+    'X-IV',
+    'X-File-Hash',
+    'X-Upload-Time',
+    'X-File-Id',
+    'Content-Range',
+    'Accept-Ranges'
+  ] // 暴露自定义头部给前端
+}));
 app.use(bodyParser.json()); // 解析 JSON 请求体
 app.use(bodyParser.urlencoded({ extended: true }));
 
@@ -307,19 +321,26 @@ app.post('/api/users/:userId/public-key', (req, res) => {
     const now = new Date().toISOString();
     
     // 根据算法类型存储到不同字段
-    if (algorithm === 'Kyber-768') {
+    if (algorithm === 'Kyber-768' || algorithm === 'Kyber-1024') {
+      // Kyber 密钥封装 (支持 Kyber-768 和 Kyber-1024)
       users[userIndex].kemPublicKey = publicKey;
       users[userIndex].kemPublicKeyId = generatePublicKeyId();
       users[userIndex].kemAlgorithm = algorithm;
+      // 清除legacy字段
+      users[userIndex].publicKey = null;
+      users[userIndex].publicKeyId = null;
+      users[userIndex].algorithm = null;
     } else if (algorithm === 'Dilithium-3') {
+      // Dilithium 数字签名
       users[userIndex].sigPublicKey = publicKey;
       users[userIndex].sigPublicKeyId = generatePublicKeyId();
       users[userIndex].sigAlgorithm = algorithm;
     } else {
-      // 兼容旧的单一公钥格式
-      users[userIndex].publicKey = publicKey;
-      users[userIndex].publicKeyId = generatePublicKeyId();
-      users[userIndex].algorithm = algorithm;
+      // 不支持的算法
+      return res.status(400).json({ 
+        success: false, 
+        message: '不支持的算法类型。仅支持: Kyber-768, Kyber-1024, Dilithium-3' 
+      });
     }
     
     users[userIndex].updatedAt = now;
@@ -332,9 +353,11 @@ app.post('/api/users/:userId/public-key', (req, res) => {
       success: true,
       message: '公钥上传成功',
       data: {
-        publicKeyId: algorithm === 'Kyber-768' ? users[userIndex].kemPublicKeyId : 
-                     algorithm === 'Dilithium-3' ? users[userIndex].sigPublicKeyId :
-                     users[userIndex].publicKeyId,
+        publicKeyId: algorithm === 'Kyber-768' || algorithm === 'Kyber-1024' 
+          ? users[userIndex].kemPublicKeyId 
+          : algorithm === 'Dilithium-3' 
+            ? users[userIndex].sigPublicKeyId
+            : users[userIndex].publicKeyId,
         algorithm: algorithm,
         updatedAt: users[userIndex].updatedAt,
       },
@@ -365,11 +388,13 @@ app.delete('/api/users/:userId/public-key', (req, res) => {
     const now = new Date().toISOString();
     
     // 根据算法类型删除对应的公钥
-    if (algorithm === 'Kyber-768') {
+    if (algorithm === 'Kyber-768' || algorithm === 'Kyber-1024') {
+      // 删除 Kyber 密钥封装公钥
       users[userIndex].kemPublicKey = null;
       users[userIndex].kemPublicKeyId = null;
       users[userIndex].kemAlgorithm = null;
     } else if (algorithm === 'Dilithium-3') {
+      // 删除 Dilithium 签名公钥
       users[userIndex].sigPublicKey = null;
       users[userIndex].sigPublicKeyId = null;
       users[userIndex].sigAlgorithm = null;
@@ -789,6 +814,59 @@ app.get('/api/users/:userId/friends', (req, res) => {
   } catch (err) {
     console.error('获取好友列表失败:', err);
     res.status(500).json({ success: false, message: '服务器错误' });
+  }
+});
+
+/**
+ * 删除好友关系
+ * DELETE /api/users/:userId/friends/:friendId
+ */
+app.delete('/api/users/:userId/friends/:friendId', (req, res) => {
+  try {
+    const { userId, friendId } = req.params;
+    
+    console.log(`🗑️ 删除好友关系: userId=${userId}, friendId=${friendId}`);
+    
+    // 读取好友关系数据
+    const friends = readFriends();
+    
+    // 查找涉及这两个用户的好友关系(双向查找)
+    const index = friends.findIndex(r => 
+      (r.fromUserId === userId && r.toUserId === friendId) ||
+      (r.fromUserId === friendId && r.toUserId === userId)
+    );
+    
+    if (index === -1) {
+      console.warn(`❌ 未找到好友关系: ${userId} <-> ${friendId}`);
+      return res.status(404).json({ 
+        success: false, 
+        message: '好友关系不存在' 
+      });
+    }
+    
+    // 删除好友关系
+    const deletedRelation = friends.splice(index, 1)[0];
+    console.log(`✅ 已删除好友关系:`, deletedRelation);
+    
+    // 保存到文件
+    if (!saveFriends(friends)) {
+      return res.status(500).json({ 
+        success: false, 
+        message: '保存失败，请重试' 
+      });
+    }
+    
+    res.json({ 
+      success: true, 
+      message: '已删除好友关系',
+      deletedRelation 
+    });
+  } catch (err) {
+    console.error('删除好友关系失败:', err);
+    res.status(500).json({ 
+      success: false, 
+      message: '服务器错误: ' + err.message 
+    });
   }
 });
 
@@ -1298,6 +1376,8 @@ app.get('/api/files/:id/download', (req, res) => {
     res.setHeader('Content-Type', item.mimeType || 'application/octet-stream');
     res.setHeader('X-Encrypted-Session-Key', item.encryptedSessionKey || '');
     res.setHeader('X-IV', item.iv || '');
+    res.setHeader('X-File-Hash', item.fileHash || '');
+    res.setHeader('X-Upload-Time', item.uploadedAt || '');
     // 使用 encodeURIComponent 支持中文文件名
     res.setHeader('X-File-Name', encodeURIComponent(item.originalName || item.storedName));
     res.setHeader('X-File-Id', item.id);

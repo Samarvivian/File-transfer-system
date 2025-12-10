@@ -203,11 +203,20 @@ const handleDownload = async (file) => {
   try {
     const fileId = file.fileId;
     
-    // 检查用户是否有私钥
-    if (!userStore.privateKey) {
-      showAlert('未找到私钥，无法解密文件。请先生成密钥对。', 'error');
+    // 检查用户是否有Kyber私钥（兼容多种存储位置）
+    const privateKey = userStore.keyPair?.kem?.privateKey || userStore.privateKey;
+    if (!privateKey) {
+      showAlert('未找到Kyber私钥，无法解密文件。请先导入密钥或生成新密钥对。', 'error');
+      console.error('🚨 私钥检查失败:', {
+        'keyPair存在': !!userStore.keyPair,
+        'keyPair.kem存在': !!userStore.keyPair?.kem,
+        'keyPair.kem.privateKey存在': !!userStore.keyPair?.kem?.privateKey,
+        'userStore.privateKey存在': !!userStore.privateKey,
+      });
       return;
     }
+    
+    console.log('✅ 找到Kyber私钥,长度:', privateKey.length);
 
     // 初始化下载状态
     downloadingFiles.value[fileId] = {
@@ -254,7 +263,7 @@ const handleDownload = async (file) => {
       encryptedBlob,
       metadata.encryptedSessionKey,
       metadata.iv,
-      userStore.privateKey,
+      privateKey,  // ← 使用检查后的privateKey变量
       metadata.fileName || file.fileName
     );
 

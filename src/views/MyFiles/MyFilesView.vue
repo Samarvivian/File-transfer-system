@@ -260,15 +260,10 @@ const downloadAndDecrypt = async (file) => {
         return;
       }
 
-      // 使用Kyber私钥解密
-      const privateKeyBytes = Uint8Array.from(
-        atob(userStore.keyPair.kem.privateKey),
-        c => c.charCodeAt(0)
-      );
-      
+      // ✅ 修复: decryptSessionKeyWithKyber 期望 Base64 字符串,不是 Uint8Array
       sessionKey = await decryptSessionKeyWithKyber(
         file.encryptedSessionKey,
-        privateKeyBytes
+        userStore.keyPair.kem.privateKey // 直接传递 Base64 字符串
       );
 
       if (!sessionKey) {
@@ -473,8 +468,32 @@ const executeShare = async () => {
     // 2. 使用好友的Kyber公钥加密会话密钥
     showAlert("正在用好友的公钥加密密钥...", "info");
     
-    console.log("📤 准备分享文件给好友:", friend.username);
+    console.log("==================== 分享文件加密信息 ====================");
+    console.log("📤 当前用户:", userStore.currentUser?.username, userStore.currentUser?.email);
+    console.log("👤 分享给好友:", friend.username, friend.email);
+    console.log("📄 文件:", file.fileName);
     console.log("🔑 好友的公钥(Base64前50字符):", friend.kemPublicKey.substring(0, 50));
+    console.log("🔑 好友公钥算法:", friend.kemAlgorithm);
+    console.log("🔑 好友公钥完整长度:", friend.kemPublicKey.length);
+    
+    // 如果分享给自己,对比公钥是否一致
+    if (friend.email === userStore.currentUser?.email) {
+      const myPublicKey = userStore.keyPair?.kem?.publicKey;
+      if (myPublicKey) {
+        const isMatch = friend.kemPublicKey === myPublicKey;
+        console.log("⚠️ 检测到分享给自己:");
+        console.log("  - 我的当前公钥(前50字符):", myPublicKey.substring(0, 50));
+        console.log("  - 好友列表中我的公钥(前50字符):", friend.kemPublicKey.substring(0, 50));
+        console.log("  - 公钥是否匹配:", isMatch ? "✅ 匹配" : "❌ 不匹配(需要刷新好友列表!)");
+        
+        if (!isMatch) {
+          console.warn("🚨 警告: 好友列表中的公钥和你当前的公钥不一致!");
+          console.warn("🚨 可能原因: 你重新生成了密钥对,但好友列表缓存了旧公钥");
+          console.warn("🚨 解决方案: 点击'刷新'按钮重新加载好友列表,或删除好友后重新添加");
+        }
+      }
+    }
+    console.log("=========================================================");
     
     const kemPublicKeyBytes = new Uint8Array(
       atob(friend.kemPublicKey).split("").map(c => c.charCodeAt(0))
@@ -804,9 +823,21 @@ onMounted(() => {
         </div>
 
         <div class="mb-3">
-          <label class="form-label">
-            <i class="fas fa-user-friends me-2"></i>
-            <strong>选择好友</strong>
+          <label class="form-label d-flex justify-content-between align-items-center">
+            <span>
+              <i class="fas fa-user-friends me-2"></i>
+              <strong>选择好友</strong>
+            </span>
+            <button 
+              type="button" 
+              class="btn btn-sm btn-outline-primary" 
+              @click="loadFriendsList"
+              :disabled="isLoadingFriends"
+              title="刷新好友列表以获取最新的公钥"
+            >
+              <i class="fas fa-sync-alt" :class="{ 'fa-spin': isLoadingFriends }"></i>
+              刷新
+            </button>
           </label>
           
           <div v-if="isLoadingFriends" class="text-center py-3">
