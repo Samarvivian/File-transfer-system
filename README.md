@@ -1,214 +1,282 @@
-# [Vue Material Kit 2](http://demos.creative-tim.com/vue-material-kit/#/?ref=readme-vmk) [![Tweet](https://img.shields.io/twitter/url/http/shields.io.svg?style=social&logo=twitter)](https://twitter.com/intent/tweet?url=https://www.creative-tim.com/product/vue-material-kit&text=Check%20Vue%20Material%20kit%20Pro%20made%20by%20@CreativeTim%20#webdesign%20#kit%20#materialdesign%20#vue%20https://www.creative-tim.com/product/vue-material-kit)
+﻿#  后量子密码学安全文件分享系统
 
-![version](https://img.shields.io/badge/version-2.0.0-blue.svg) [![GitHub issues open](https://img.shields.io/github/issues/creativetimofficial/vue-material-kit.svg)](https://github.com/creativetimofficial/vue-material-kit/issues?q=is%3Aopen+is%3Aissue) [![GitHub issues closed](https://img.shields.io/github/issues-closed-raw/creativetimofficial/vue-material-kit.svg)](https://github.com/creativetimofficial/vue-material-kit/issues?q=is%3Aissue+is%3Aclosed)
+[![Vue 3](https://img.shields.io/badge/Vue-3.x-brightgreen.svg)](https://vuejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-18.x-green.svg)](https://nodejs.org/)
+[![Kyber-1024](https://img.shields.io/badge/Kyber--1024-PQC-blue.svg)](https://pq-crystals.org/kyber/)
+[![Dilithium-3](https://img.shields.io/badge/Dilithium--3-PQC-blue.svg)](https://pq-crystals.org/dilithium/)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![Image](https://s3.amazonaws.com/creativetim_bucket/products/97/original/vue-material-kit-2.jpg)
+一个基于**后量子密码学(Post-Quantum Cryptography)**的端到端加密文件分享系统,采用NIST标准化的**Kyber-1024**(密钥封装)和**Dilithium-3**(数字签名)算法,为即将到来的量子计算时代提供安全保障。
 
-Vue Material Kit 2 is our newest free VueJS Design System. Its amazing design is inspired by Material Design and contains all the components you need for your development. If you’re a developer looking to create good-looking websites, rich with features, and highly customisable, here is your match.
+---
 
-**Fully Coded Elements**
+##  项目亮点
 
-Vue Material Kit 2 is built with over 70 frontend individual elements, like buttons, inputs, navbars, alerts or cards, giving you the freedom of choosing and combining. All components can take variations in color, which you can easily modify using sass files. You will save a lot of time going from prototyping to full-functional code because all elements are implemented.
+### 1. 抗量子计算攻击 
+- 采用**NIST标准化**的后量子密码算法,能够抵御量子计算机的攻击
+- 所有密钥交换和签名操作均使用PQC算法,而非传统RSA/ECDSA
+- 为未来10-20年的量子威胁做好准备
 
-This free VueJS 3 & Bootstrap 5 template is coming with pre-built design blocks, so the development process is seamless,
-switching from our pages to the real website is very easy to be done.
-View [all components here.](https://www.creative-tim.com/learning-lab/vue/alerts/material-kit/)
+### 2. 真正的端到端加密 
+- 文件在**客户端本地**加密后再上传,服务器只存储密文
+- AES会话密钥使用**Kyber-1024 KEM**与接收方公钥封装
+- 私钥**永不离开用户设备**,服务器无法解密任何文件
+- 零知识架构:即使服务器被攻破,攻击者也无法获取明文
 
-**Documentation built by Developers**
+### 3. 完整的密钥管理 
+- 自动生成Kyber-1024密钥对(KEM)和Dilithium-3密钥对(签名)
+- 支持密钥的**加密导出/导入**,使用用户密码保护
+- 密钥安全存储在浏览器LocalStorage,可跨设备迁移
+- 支持公钥指纹验证,防止中间人攻击
 
-Each element is well presented in very complex documentation.
-You can read more about the [documentation here](https://www.creative-tim.com/learning-lab/vue/overview/material-kit/).
+### 4. 安全的社交分享 
+- 好友系统:只能与已添加的好友分享文件
+- 公钥目录:搜索用户并验证其公钥指纹
+- 签名验证:所有分享操作都带有Dilithium-3数字签名
+- 文件分享记录完整追踪
 
-**Example Pages**
+---
 
-If you want to get inspiration or just show something directly to your clients, you can jump-start your development with our pre-built example pages. You will be able to quickly set up the basic structure for your web project.
+##  核心功能
 
-View [example pages here.](https://demos.creative-tim.com/vue-material-kit/)
+###  后量子密码学
 
-**HELPFUL LINKS**
+| 算法 | 用途 | 密钥长度 | NIST标准 |
+|------|------|----------|----------|
+| **Kyber-1024** | 密钥封装机制(KEM) | 公钥:1568字节 私钥:3168字节 |  Level 5 |
+| **Dilithium-3** | 数字签名 | 公钥:1952字节 私钥:4000字节 |  Level 3 |
+| **AES-256-GCM** | 对称加密 | 密钥:256位 |  FIPS 197 |
 
-- View [Github Repository](https://github.com/creativetimofficial/vue-material-kit)
-- Check [FAQ Page](https://www.creative-tim.com/faq)
+###  主要功能模块
 
-#### Special thanks
+- **用户认证**: 邮箱+密码注册登录,自动生成PQC密钥对
+- **文件上传**: 客户端AES-256-GCM加密,支持任意文件类型
+- **文件管理**: 查看/删除已上传文件,查看分享状态
+- **好友系统**: 添加/删除好友,查看好友公钥指纹
+- **文件分享**: 使用Kyber-1024封装会话密钥,安全分享给好友
+- **共享文件**: 接收并解密好友分享的文件
+- **公钥目录**: 搜索用户,验证公钥指纹
+- **密钥管理**: 导出/导入加密的密钥文件,跨设备使用
 
-During the development of this dashboard, we have used many existing resources from awesome developers. We want to thank them for providing their tools open source:
+---
 
-- [VueJS 3](https://vuejs.org/) - An approachable, performant and versatile framework for building web user interfaces.
-- [Bootstrap 5](https://getbootstrap.com/) - Powerful, extensible, and feature-packed frontend toolkit.
-- [Popper.js](https://popper.js.org/) - Kickass library used to manage poppers
-- [Pinia](https://pinia.vuejs.org/) - The Vue Store that you will enjoy using.
-- [PrismJS](https://prismjs.com/) - A lightweight and extensible syntax highlighter.
-- [TypedJS](https://mattboldt.com/demos/typed-js/) - A JavaScript Typing Animation Library.
-- [Vue Clipboard 3](https://github.com/JamieCurnow/vue-clipboard3) - Easily copy to clipboard in Vue 3.
-- [Vue Count To](http://panjiachen.github.io/countTo/demo/) - A dependency-free, lightweight vue component for count up.
+##  快速开始
 
-Let us know your thoughts below. And good luck with development!
+### 环境要求
 
-## Table of Contents
+- **Node.js**: >= 16.0.0
+- **npm**: >= 7.0.0
+- **浏览器**: Chrome >= 90 / Firefox >= 88 / Edge >= 90
 
-- [Versions](#versions)
-- [Demo](#demo)
-- [Quick Start](#quick-start)
-- [Deploy](#deploy)
-- [Documentation](#documentation)
-- [File Structure](#file-structure)
-- [Browser Support](#browser-support)
-- [Resources](#resources)
-- [Reporting Issues](#reporting-issues)
-- [Technical Support or Questions](#technical-support-or-questions)
-- [Licensing](#licensing)
-- [Useful Links](#useful-links)
+### 安装步骤
 
-## Versions
+```bash
+# 克隆项目
+git clone <your-repository-url>
+cd vue-material-kit-master
 
-[<img src="https://raw.githubusercontent.com/creativetimofficial/public-assets/master/logos/vue-logo.jpg?raw=true" width="60" height="60" />](https://www.creative-tim.com/product/vue-material-kit?ref=readme-vmk)
+# 安装前端依赖
+npm install
 
-| VueJS |
-| ----- |
-
-| [![Vue Material Dashboard 2 PRO](https://s3.amazonaws.com/creativetim_bucket/products/97/thumb/vue-material-kit-2.jpg)](http://demos.creative-tim.com/vue-material-kit/?ref=readme-vmk)
-
-## Demo
-
-- [Landing page](https://demos.creative-tim.com/vue-material-kit/#/pages/landing-pages/about-us?ref=readme-mkrp)
-- [Author page](https://demos.creative-tim.com/vue-material-kit/#/pages/landing-pages/author?ref=readme-mkrp)
-- [Sign in page](https://demos.creative-tim.com/vue-material-kit/#/pages/landing-pages/basic?ref=readme-mkrp)
-
-[View More](https://demos.creative-tim.com/vue-material-kit/#/?ref=readme-mkp).
-
-## Quick start
-
-Quick start options:
-
-- Buy from [Creative Tim](https://www.creative-tim.com/product/vue-material-kit?ref=readme-vmk).
-
-## Deploy
-
-:rocket: You can deploy your own version of the template to Genezio with one click:
-
-[![Deploy to Genezio](https://raw.githubusercontent.com/Genez-io/graphics/main/svg/deploy-button.svg)](https://app.genez.io/start/deploy?repository=https://github.com/creativetimofficial/vue-material-kit&utm_source=github&utm_medium=referral&utm_campaign=github-creativetim&utm_term=deploy-project&utm_content=button-head)
-
-## Terminal Commands
-
-1. Download and Install NodeJs LTS version from [NodeJs Official Page](https://nodejs.org/en/download/).
-2. Navigate to the root ./ directory of the product and run `yarn install` or `npm install` to install our local dependencies.
-
-## Documentation
-
-The documentation for the Material Kit is hosted at our [website](https://www.creative-tim.com/learning-lab/vue/overview/material-kit/?ref=readme-vmk).
-
-### What's included
-
-Within the download you'll find the following directories and files:
-
-```
-vue-material-kit-2
-    ├── public
-    ├── src
-    │   ├── assets
-    │   │   ├── css
-    │   │   ├── fonts
-    │   │   ├── img
-    │   │   ├── js
-    │   │   └── scss
-    │   ├── components
-    │   │   ├── MaterialAlert.vue
-    │   │   ├── MaterialAvatar.vue
-    │   │   ├── MaterialBadge.vue
-    │   │   ├── MaterialButton.vue
-    │   │   ├── MaterialCheckbox.vue
-    │   │   ├── MaterialInput.vue
-    │   │   ├── MaterialPagination.vue
-    │   │   ├── MaterialPaginationItem.vue
-    │   │   ├── MaterialProgress.vue
-    │   │   ├── MaterialSocialButton.vue
-    │   │   ├── MaterialSwitch.vue
-    │   │   └── MaterialTextArea
-    │   ├── examples
-    │   │   ├── cards
-    │   │   ├── footers
-    │   │   ├── navbars
-    │   │   ├── tables
-    │   │   ├── Breadcrumbs.vue
-    │   │   └── Header.vue
-    │   ├── layouts
-    │   │   ├── sections
-    │   │   │    ├── attention-catchers
-    │   │   │    ├── components
-    │   │   │    ├── elements
-    │   │   │    ├── input-areas
-    │   │   │    ├── navigation
-    │   │   └──  └── page-sections
-    │   ├── router
-    │   ├── stores
-    │   ├── views
-    │   │   ├── LandingPages
-    │   │   └── Presentation
-    │   ├── App.vue
-    │   ├── main.js
-    │   └── material-kit.js
-    ├── .eslintrc.json
-    ├── .gitignore
-    ├── CHANGELOG.md
-    ├── ISSUE_TEMPLATE.md
-    ├── LICENSE.md
-    ├── index.html
-    ├── package.json
-    ├── README.md
-    └── vite.config.js
+# 安装后端依赖
+cd server
+npm install
+cd ..
 ```
 
-## Browser Support
+### 启动项目
 
-At present, we officially aim to support the last two versions of the following browsers:
+```bash
+# 启动后端服务器 (默认端口3000)
+cd server
+npm start
 
-<img src="https://s3.amazonaws.com/creativetim_bucket/github/browser/chrome.png" width="64" height="64"> <img src="https://s3.amazonaws.com/creativetim_bucket/github/browser/firefox.png" width="64" height="64"> <img src="https://s3.amazonaws.com/creativetim_bucket/github/browser/edge.png" width="64" height="64"> <img src="https://s3.amazonaws.com/creativetim_bucket/github/browser/safari.png" width="64" height="64"> <img src="https://s3.amazonaws.com/creativetim_bucket/github/browser/opera.png" width="64" height="64">
+# 新开终端,启动前端开发服务器 (默认端口5173)
+cd ..
+npm run dev
+```
 
-## Resources
+访问 http://localhost:5173 开始使用!
 
-- [Live Preview](https://demos.creative-tim.com/vue-material-kit/#/?ref=readme-vmk)
-- [Buy Page](https://www.creative-tim.com/product/vue-material-kit?ref=readme-vmk)
-- Documentation is [here](https://www.creative-tim.com/learning-lab/vue/overview/material-kit/?ref=readme-vmk)
-- [License Agreement](https://www.creative-tim.com/license?ref=readme-vmk)
-- [Support](https://www.creative-tim.com/contact-us?ref=readme-vmk)
-- Issues: [Github Issues Page](https://github.com/creativetimofficial/vue-material-kit/issues)
+---
 
-## Reporting Issues
+##  使用指南
 
-We use GitHub Issues as the official bug tracker for the Vue Material Kit 2. Here are some advices for our users that want to report an issue:
+### 1 注册与登录
 
-1. Make sure that you are using the latest version of the Vue Material Kit 2. Check the CHANGELOG from your dashboard on our [website](https://www.creative-tim.com/product/vue-material-kit?ref=readme-vmk).
-2. Providing us reproducible steps for the issue will shorten the time it takes for it to be fixed.
-3. Some issues may be browser specific, so specifying in what browser you encountered the issue might help.
+1. 首次使用,点击"注册"标签
+2. 输入邮箱和密码(长度6)
+3. 系统自动生成Kyber-1024和Dilithium-3密钥对
+4. 登录后可在"设置"中导出密钥备份
 
-## Technical Support or Questions
+### 2 上传文件
 
-If you have questions or need help integrating the product please [contact us](https://www.creative-tim.com/contact-us?ref=readme-vmk) instead of opening an issue.
+1. 进入"文件上传"页面
+2. 点击"选择文件"或拖拽文件
+3. 系统自动使用AES-256-GCM加密
+4. 上传完成后可在"我的文件"中查看
 
-## Licensing
+### 3 添加好友
 
-- Copyright 2022 [Creative Tim](https://www.creative-tim.com?ref=readme-vmk)
-- Creative Tim [license](https://www.creative-tim.com/license?ref=readme-vmk)
+1. 进入"好友列表"页面
+2. 输入好友邮箱,点击"添加"
+3. 系统从公钥目录获取好友公钥
+4. 验证公钥指纹,确保安全
 
-## Useful Links
+### 4 分享文件
 
-- [More products](https://www.creative-tim.com/templates?ref=readme-vmk) from Creative Tim
+1. 在"我的文件"中找到要分享的文件
+2. 点击"分享"按钮
+3. 选择好友(可多选)
+4. 系统使用Kyber-1024封装会话密钥
+5. 好友可在"共享文件"中接收
 
-- [Tutorials](https://www.youtube.com/channel/UCVyTG4sCw-rOvB9oHkzZD1w)
+### 5 接收文件
 
-- [Freebies](https://www.creative-tim.com/bootstrap-themes/free?ref=readme-vmk) from Creative Tim
+1. 进入"共享文件"页面
+2. 查看好友分享的文件列表
+3. 点击"下载"自动解密
+4. 系统使用私钥解封会话密钥,再解密文件
 
-- [Affiliate Program](https://www.creative-tim.com/affiliates/new?ref=readme-vmk) (earn money)
+---
 
-##### Social Media
+##  技术架构
 
-Twitter: <https://twitter.com/CreativeTim>
+### 前端技术栈
 
-Facebook: <https://www.facebook.com/CreativeTim>
+| 技术 | 版本 | 用途 |
+|------|------|------|
+| Vue 3 | ^3.4.21 | 核心框架 |
+| Vue Router | ^4.3.0 | 路由管理 |
+| Pinia | ^2.1.7 | 状态管理 |
+| Vite | ^5.2.0 | 构建工具 |
+| pqc-kyber | ^1.1.1 | Kyber-1024 KEM |
+| @noble/post-quantum | ^0.2.0 | Dilithium-3签名 |
 
-Dribbble: <https://dribbble.com/creativetim>
+### 后端技术栈
 
-Google+: <https://plus.google.com/+CreativetimPage>
+| 技术 | 版本 | 用途 |
+|------|------|------|
+| Express | ^4.17.1 | Web框架 |
+| cors | ^2.8.5 | 跨域支持 |
+| multer | ^1.4.5-lts.1 | 文件上传 |
 
-Instagram: <https://instagram.com/creativetimofficial>
+### 项目结构
+
+```
+vue-material-kit-master/
+ src/
+    api/              # API调用模块
+       auth.js       # 用户认证
+       upload.js     # 文件上传
+       download.js   # 文件下载
+       share.js      # 文件分享
+       directory.js  # 公钥目录
+    components/       # 通用组件
+    stores/           # Pinia状态管理
+       user.js       # 用户状态
+    utils/            # 工具函数
+       crypto.js     # 密码学工具
+    views/            # 页面视图
+       Auth/         # 登录注册
+       FileUpload/   # 文件上传
+       MyFiles/      # 我的文件
+       Settings/     # 设置页面
+    router/           # 路由配置
+ server/
+    index.js          # 后端主文件
+    data/
+        users.json    # 用户数据存储
+ public/               # 静态资源
+```
+
+---
+
+##  安全特性
+
+### 端到端加密
+
+-  文件在客户端加密,服务器存储密文
+-  服务器无法解密文件内容
+-  使用Web Crypto API实现浏览器原生加密
+
+### 后量子安全
+
+-  抵御量子计算机攻击
+-  符合NIST PQC标准
+-  Kyber-1024提供Level 5安全级别
+-  Dilithium-3提供Level 3签名安全
+
+### 密钥管理
+
+-  私钥仅存储在用户浏览器localStorage
+-  支持密钥导出(AES-256加密)
+-  公钥指纹验证防止中间人攻击
+
+###  安全提示
+
+- **私钥保护**: 请务必导出并备份私钥文件
+- **密码强度**: 建议使用12位以上强密码
+- **浏览器数据**: 清除浏览器数据会丢失私钥
+- **公钥验证**: 添加好友时务必通过其他渠道验证公钥指纹
+
+---
+
+##  常见问题
+
+### Q1: 为什么需要后量子密码学?
+
+**A**: 传统RSA/ECC算法在未来量子计算机面前将不再安全。NIST已标准化Kyber和Dilithium等后量子算法,本项目提前采用这些算法,确保长期安全性。
+
+### Q2: 清除浏览器数据后无法登录?
+
+**A**: 私钥存储在浏览器localStorage中。清除数据前请在"设置"页面导出密钥。导出的密钥文件使用您的密码加密,可在任何设备导入恢复。
+
+### Q3: 文件大小有限制吗?
+
+**A**: 前端无限制,但受浏览器内存影响。建议单文件<100MB。后端默认限制100MB(可在server/index.js修改)。
+
+### Q4: 如何验证公钥指纹?
+
+**A**: 添加好友时,系统显示公钥SHA-256指纹(16进制)。请通过电话/面对面等可信渠道与好友确认指纹一致,防止中间人攻击。
+
+### Q5: 可以在多个设备使用吗?
+
+**A**: 可以。在设备A导出密钥,在设备B登录后导入即可。注意:导入会覆盖当前密钥。
+
+### Q6: 服务器能看到我的文件吗?
+
+**A**: 不能。文件在您的浏览器中加密后才上传,服务器只存储密文。解密密钥仅您和授权好友拥有。
+
+---
+
+##  许可证
+
+MIT License - 详见 [LICENSE](LICENSE) 文件
+
+---
+
+##  免责声明
+
+本项目仅用于教育和研究目的。虽然采用了先进的后量子密码学算法,但:
+
+-  未经过专业安全审计
+-  不保证绝对安全
+-  不建议用于存储高度敏感信息
+-  使用风险由用户自行承担
+
+如需生产环境使用,请咨询专业安全团队进行全面审计。
+
+---
+
+** 如有问题或建议,欢迎提Issue或Pull Request!**
+
+
+| 测试编号  | 测试场景         | 输入条件    | 预期结果        |
+| ----- | ------------ | ------- | ----------- |
+| TC-01 | 使用错误私钥解密文件   | 私钥不匹配   | 解密失败，系统提示错误 |
+| TC-02 | 好友被删除后尝试下载文件 | 已失去权限   | 拒绝访问        |
+| TC-03 | 文件在传输过程中被篡改  | 哈希不一致   | 完整性校验失败     |
+| TC-04 | 密钥更新后使用旧密钥   | 旧密钥     | 解密失败        |
+| TC-05 | 上传空文件        | 文件大小为 0 | 拒绝上传或提示异常   |
+

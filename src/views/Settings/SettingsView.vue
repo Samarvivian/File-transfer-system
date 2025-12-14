@@ -178,22 +178,15 @@ const startGenerationWithEntropy = async (useEntropy = true) => {
   generateStep.value = '';
   clearAlert();
 
-  console.log("🚀 开始生成密钥对流程...");
-  console.log("📊 当前用户:", userStore.currentUser);
-  console.log("📊 useEntropy:", useEntropy, "entropyCount:", entropyCount.value);
-
   try {
     const onProgress = (step, progress) => {
-      console.log(`📈 进度更新: ${step} - ${progress}%`);
       generateStep.value = step;
       generateProgress.value = progress;
     };
 
     const extra = useEntropy && entropyCount.value > 0 ? entropyBuffer.value.slice(0, entropyTargetBytes) : null;
     
-    console.log("🔑 调用 userStore.generateKeyPair...");
     const result = await userStore.generateKeyPair(onProgress, extra);
-    console.log("✅ generateKeyPair 完成:", result);
 
     if (result.success) {
       showAlert(result.message, 'success');
@@ -201,15 +194,13 @@ const startGenerationWithEntropy = async (useEntropy = true) => {
       showAlert(result.message, 'error');
     }
   } catch (error) {
-    console.error('🚨 生成密钥对失败:', error);
-    console.error('🚨 错误堆栈:', error.stack);
+    console.error('生成密钥对失败:', error);
     showAlert('生成密钥对失败: ' + error.message, 'error');
   } finally {
     isGenerating.value = false;
     generateProgress.value = 0;
     generateStep.value = '';
     resetEntropy();
-    console.log("🏁 密钥生成流程结束");
   }
 };
 
@@ -508,13 +499,11 @@ const handleImportFile = async (event) => {
       userStore.privateKey = kemKey.privateKey;
       userStore.kemPublicKey = kemKey.publicKey;
       userStore.kemAlgorithm = kemKey.algorithm;
-      console.log('✅ Kyber密钥已同步到userStore');
     }
     if (sigKey) {
       userStore.sigPrivateKey = sigKey.privateKey;
       userStore.sigPublicKey = sigKey.publicKey;
       userStore.sigAlgorithm = sigKey.algorithm;
-      console.log('✅ Dilithium密钥已同步到userStore');
     }
     
     try {

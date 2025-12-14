@@ -417,6 +417,17 @@ const closeShareModal = () => {
 };
 
 /**
+ * 处理好友选择变化
+ */
+const handleFriendSelect = () => {
+  console.log('✅ 已选择好友ID:', selectedFriendId.value);
+  const friend = friendsList.value.find(f => f.userId === selectedFriendId.value);
+  if (friend) {
+    console.log('✅ 好友信息:', friend.username, friend.email);
+  }
+};
+
+/**
  * 执行文件分享
  */
 const executeShare = async () => {
@@ -851,6 +862,7 @@ onMounted(() => {
             v-else-if="friendsList.length > 0"
             v-model="selectedFriendId"
             class="form-select"
+            @change="handleFriendSelect"
           >
             <option value="">请选择要分享的好友</option>
             <option
@@ -871,6 +883,19 @@ onMounted(() => {
         <div v-if="selectedFriendId" class="alert alert-success">
           <i class="fas fa-check-circle me-2"></i>
           分享后，好友将能使用自己的私钥解密此文件
+          <br>
+          <small class="text-muted">已选择好友ID: {{ selectedFriendId }}</small>
+        </div>
+        
+        <!-- 调试信息 -->
+        <div class="alert alert-info mb-0">
+          <small>
+            <strong>调试信息:</strong><br>
+            好友列表数量: {{ friendsList.length }}<br>
+            已选择好友ID: {{ selectedFriendId || '未选择' }}<br>
+            按钮是否禁用: {{ !selectedFriendId || isSharingFile }}<br>
+            是否正在分享: {{ isSharingFile }}
+          </small>
         </div>
       </div>
 

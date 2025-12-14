@@ -215,8 +215,6 @@ const handleDownload = async (file) => {
       });
       return;
     }
-    
-    console.log('✅ 找到Kyber私钥,长度:', privateKey.length);
 
     // 初始化下载状态
     downloadingFiles.value[fileId] = {

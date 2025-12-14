@@ -298,7 +298,6 @@ const handleUpload = async () => {
       // 直接Base64编码保存(上传给自己时)
       // 分享功能会在MyFilesView中使用好友的Kyber公钥重新加密
       encryptedSessionKey = btoa(String.fromCharCode(...sessionKey));
-      console.log('� 会话密钥已编码(Base64),长度:', encryptedSessionKey.length);
 
       // 6. 计算文件哈希用于完整性校验
       const fileHash = await calculateFileHash(selectedFile.value);
@@ -420,7 +419,7 @@ const copyEncryptedPreview = async () => {
  */
 const goToMyFiles = () => {
   showSuccessModal.value = false;
-  router.push('/my-files');
+  router.push('/app/my-files');
 };
 
 /**

@@ -1520,21 +1520,35 @@ app.get('/api/shares/received/:userId', (req, res) => {
       uploads = [];
     }
 
+    // 读取用户信息以获取分享者名称
+    let users = [];
+    try {
+      const usersData = fs.readFileSync(path.join(__dirname, 'data', 'users.json'), 'utf-8');
+      users = JSON.parse(usersData);
+    } catch (err) {
+      users = [];
+    }
+
     // 筛选发给当前用户的分享
     const receivedShares = shares
       .filter(share => share.recipientId === userId && share.status === 'active')
       .map(share => {
         const upload = uploads.find(u => u.fileId === share.fileId);
+        const sender = upload ? users.find(u => u.userId === upload.uploaderId) : null;
+        
         return {
           shareId: share.shareId,
           fileId: share.fileId,
-          fileName: upload ? upload.originalName || upload.fileName : '未知文件',
-          fileSize: upload ? upload.fileSize : 0,
+          fileName: upload ? (upload.originalName || upload.fileName) : '未知文件',
+          fileSize: upload ? (upload.size || upload.fileSize) : 0,
+          senderName: sender ? (sender.username || sender.email) : '未知用户',
+          senderEmail: sender ? sender.email : '',
           encryptedSessionKey: share.encryptedSessionKey,
           iv: share.iv,
           signature: share.signature,
           sharedAt: share.sharedAt,
           storedName: upload ? upload.storedName : null,
+          isRead: share.isRead || false,
         };
       });
 

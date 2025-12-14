@@ -29,8 +29,6 @@ function generateRandomString(length = 64) {
  * @returns {Promise<Object>} 密钥对 { publicKey, privateKey, algorithm }
  */
 export async function generatePQCKeyPair() {
-  console.log("🔐 开始生成真正的 Kyber-1024 密钥对...");
-  
   try {
     // 使用 kyber-crystals 生成 Kyber-1024 密钥对
     const { publicKey, privateKey } = await kyber.keyPair();
@@ -38,11 +36,6 @@ export async function generatePQCKeyPair() {
     // 转换为 Base64
     const publicKeyBase64 = btoa(String.fromCharCode(...publicKey));
     const privateKeyBase64 = btoa(String.fromCharCode(...privateKey));
-    
-    console.log("✅ Kyber-1024 密钥对生成成功!");
-    console.log("📊 公钥长度:", publicKey.length, "字节");
-    console.log("📊 私钥长度:", privateKey.length, "字节");
-    console.log("✅ 公钥和私钥完全独立!");
     
     return {
       publicKey: publicKeyBase64,
@@ -284,24 +277,12 @@ export async function encryptSessionKeyWithKyber(sessionKey, publicKey) {
     let publicKeyBytes;
     if (typeof publicKey === "string") {
       publicKeyBytes = Uint8Array.from(atob(publicKey), c => c.charCodeAt(0));
-      console.log("📝 接收到 Base64 公钥,前50字符:", publicKey.substring(0, 50));
     } else {
       publicKeyBytes = publicKey;
-      console.log("📝 接收到 Uint8Array 公钥");
     }
-    
-    console.log("📊 接收者公钥长度:", publicKeyBytes.length, "字节");
-    console.log("📊 会话密钥长度:", sessionKey.length, "字节");
     
     // 🔑 使用 kyber-crystals 的 encrypt 方法生成密文和共享密钥
     const { cyphertext, secret } = await kyber.encrypt(publicKeyBytes);
-    
-    console.log("✅ Kyber 封装成功!");
-    console.log("📊 Kyber 密文长度:", cyphertext.length, "字节");
-    console.log("📊 共享密钥长度:", secret.length, "字节");
-    console.log("🔑 Kyber共享密钥(前16字节):", btoa(String.fromCharCode(...secret.slice(0, 16))));
-    console.log("🔑 Kyber共享密钥(完整32字节):", btoa(String.fromCharCode(...secret)));
-    console.log("📦 Kyber密文(前32字节):", btoa(String.fromCharCode(...cyphertext.slice(0, 32))));
     
     // 使用共享密钥派生 AES 密钥
     const keyMaterial = await crypto.subtle.importKey(
@@ -356,9 +337,6 @@ export async function encryptSessionKeyWithKyber(sessionKey, publicKey) {
     fullCiphertext.set(iv, offset);
     offset += iv.length;
     fullCiphertext.set(encryptedArray, offset);
-    
-    console.log("✅ Kyber-1024 加密完成,总密文长度:", fullCiphertext.length, "字节");
-    console.log("📊 Kyber密文:", cyphertext.length, "字节");
     
     return {
       encryptedKey: btoa(String.fromCharCode(...fullCiphertext)),
@@ -496,27 +474,13 @@ export async function decryptSessionKeyWithKyber(encryptedSessionKey, privateKey
     // Kyber密文长度 = 总长度 - 12 - 48 = 总长度 - 60
     const KYBER_CIPHERTEXT_LENGTH = fullCiphertext.length - 60;
     
-    console.log("📊 推断的 Kyber 密文长度:", KYBER_CIPHERTEXT_LENGTH, "字节");
-    
     // 提取各部分: Kyber密文 + IV(12) + AES-GCM输出(密文32+tag16=48)
     kyberCipherText = fullCiphertext.slice(0, KYBER_CIPHERTEXT_LENGTH);
     iv = fullCiphertext.slice(KYBER_CIPHERTEXT_LENGTH, KYBER_CIPHERTEXT_LENGTH + 12);
     const aesGcmOutput = fullCiphertext.slice(KYBER_CIPHERTEXT_LENGTH + 12);
     
-    console.log("📊 各部分长度:", {
-      kyberCipherText: kyberCipherText.length,
-      iv: iv.length,
-      aesGcmOutput: aesGcmOutput.length,
-    });
-    
     // 🔑 使用 kyber-crystals 的 decrypt 方法恢复共享密钥
-    console.log("🔑 使用 Kyber-1024 解密...");
-    console.log("📦 传入 Kyber 密文(前32字节):", btoa(String.fromCharCode(...kyberCipherText.slice(0, 32))));
     const sharedSecret = await kyber.decrypt(kyberCipherText, privateKeyBytes);
-    
-    console.log("✅ Kyber 解密成功,共享密钥长度:", sharedSecret.length, "字节");
-    console.log("🔑 恢复的Kyber共享密钥(前16字节):", btoa(String.fromCharCode(...sharedSecret.slice(0, 16))));
-    console.log("🔑 恢复的Kyber共享密钥(完整32字节):", btoa(String.fromCharCode(...sharedSecret)));
     
     // 使用共享密钥派生 AES 密钥 (与加密时相同)
     const keyMaterial = await crypto.subtle.importKey(
@@ -547,9 +511,6 @@ export async function decryptSessionKeyWithKyber(encryptedSessionKey, privateKey
     );
     
     // ✅ AES-GCM 输出已经包含 tag,直接使用
-    console.log("🔓 解密会话密钥...");
-    console.log("📊 AES-GCM 输入长度:", aesGcmOutput.length, "字节 (应为 48 = 32密文 + 16tag)");
-    
     const decrypted = await crypto.subtle.decrypt(
       {
         name: "AES-GCM",
@@ -560,19 +521,9 @@ export async function decryptSessionKeyWithKyber(encryptedSessionKey, privateKey
       aesGcmOutput
     );
     
-    console.log("✅ Kyber-1024 解密成功,会话密钥长度:", decrypted.byteLength, "字节");
-    console.log("🔓 恢复的AES会话密钥(前16字节):", btoa(String.fromCharCode(...new Uint8Array(decrypted).slice(0, 16))));
-    console.log("🔓 恢复的AES会话密钥(完整32字节):", btoa(String.fromCharCode(...new Uint8Array(decrypted))));
     return new Uint8Array(decrypted);
   } catch (error) {
     console.error("🚨 Kyber-1024 解密失败:", error);
-    console.error("🔍 错误详情:", {
-      总密文长度: fullCiphertext?.length || 0,
-      私钥Base64长度: privateKey?.length || 0,
-      私钥字节长度: privateKeyBytes?.length || 0,
-      Kyber密文长度: kyberCipherText?.length || 0,
-      IV长度: iv?.length || 0,
-    });
     throw new Error(
       "Kyber-1024 解密失败，可能是密钥不匹配或数据已损坏: " + error.message
     );

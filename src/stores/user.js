@@ -209,19 +209,13 @@ export const useUserStore = defineStore("user", {
         if (!this.currentUser || !this.currentUser.userId) {
           return { success: false, message: "请先登录" };
         }
-
-        console.log("🔄 开始重新生成密钥对...");
         
         // 1. 生成新的密钥对
         const kem = await generatePQCKeyPair();
         const sig = generateDilithiumKeyPair();
         const newKeyPair = { kem, sig };
         
-        console.log("✅ 新密钥对生成成功");
-        
         // 2. 上传新的公钥到服务器
-        console.log("📤 正在上传新公钥到服务器...");
-        
         const uploadSig = await uploadPublicKey(
           this.currentUser.userId,
           sig.publicKey,
@@ -235,14 +229,12 @@ export const useUserStore = defineStore("user", {
         );
         
         if (!uploadSig.success || !uploadKem.success) {
-          console.error("❌ 上传公钥失败:", uploadSig.message, uploadKem.message);
+          console.error("上传公钥失败:", uploadSig.message, uploadKem.message);
           return {
             success: false,
             message: '密钥生成成功，但上传公钥失败: ' + (uploadSig.message || uploadKem.message || '未知错误'),
           };
         }
-        
-        console.log("✅ 公钥上传成功");
         
         // 3. 保存到本地
         this.keyPair = newKeyPair;
@@ -254,14 +246,12 @@ export const useUserStore = defineStore("user", {
           localStorage.setItem('user', JSON.stringify(this.currentUser));
         }
         
-        console.log("✅ 密钥对重新生成完成，公钥已同步到服务器");
-        
         return {
           success: true,
           message: "已重新生成密钥对并上传公钥，好友现在可以看到您的新公钥！",
         };
       } catch (error) {
-        console.error("❌ 重新生成密钥对失败:", error);
+        console.error("重新生成密钥对失败:", error);
         return {
           success: false,
           message: "重新生成密钥对失败: " + error.message,
