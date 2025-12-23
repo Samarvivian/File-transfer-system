@@ -1533,7 +1533,8 @@ app.get('/api/shares/received/:userId', (req, res) => {
     const receivedShares = shares
       .filter(share => share.recipientId === userId && share.status === 'active')
       .map(share => {
-        const upload = uploads.find(u => u.fileId === share.fileId);
+        // uploads.json中的字段是 id 不是 fileId
+        const upload = uploads.find(u => u.id === share.fileId || u.fileId === share.fileId);
         const sender = upload ? users.find(u => u.userId === upload.uploaderId) : null;
         
         return {
